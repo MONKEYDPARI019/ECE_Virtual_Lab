@@ -5,7 +5,7 @@
 </style></head>
 <body><header><div class="brand"><span class="logo" aria-hidden="true">∿</span>ECE Virtual Lab</div><span class="tag">21ECL63 / SEM VI</span></header>
 <div class="shell"><aside><h2>Experiments</h2><nav id="nav" aria-label="Experiments"></nav></aside><main>
-<section class="intro"><div id="eyebrow"></div><h1 id="title"></h1><p id="aim"></p><div id="tabs"></div></section>
+<section class="intro"><div class="intro-copy"><div id="eyebrow"></div><h1 id="title"></h1><p id="aim"></p><div id="tabs"></div></div><section id="viewer" aria-label="Equipment inspector"><div class="view-head"><label for="view-select">3D inspection</label><select id="view-select"></select></div><div class="mesh-stage" id="mesh-stage" role="group" tabindex="0"></div><div class="view-foot"><span id="view-caption"></span><div><button id="view-left" title="Rotate left" aria-label="Rotate left">↶</button> <button id="view-right" title="Rotate right" aria-label="Rotate right">↷</button></div></div></section></section>
 <section id="setup" class="card setup" hidden><div class="head"><h2>Equipment setup</h2></div><div class="body" id="connections"></div><div id="bench-route" class="bench-route" aria-label="Signal path"></div></section>
 <div class="workspace"><section class="card"><div class="head"><h2 id="instrument"></h2><span class="tag" id="model"></span></div><canvas id="chart" class="chart" role="img"></canvas><div id="legend" class="legend"></div><div id="readings" class="readings"></div></section>
 <section class="card"><div class="head"><h2>Controls</h2></div><div class="body"><div id="controls" class="controls"></div><div class="actions"><button class="primary" id="record">Record reading</button><button id="reset">Reset setup</button></div><p id="feedback" role="status"></p><p id="note" class="note"></p></div></section></div>
@@ -15,7 +15,7 @@
 </main></div><script>
 "use strict";
 const $ = id => document.getElementById(id);
-const C = 299792458, rad = Math.PI/180, colors = ['#dcf692','#73dfc9','#f5ad78','#bca4ff'];
+const C = 299792458, rad = Math.PI/180, colors = ['#1764bd','#097e86','#b86420','#7a50af'];
 const fixed = (x,n=2) => x.toFixed(n);
 const log = Math.log10;
 const seq = (a,b,n,fn) => Array.from({length:n+1},(_,i)=>{const x=a+(b-a)*i/n;return [x,fn(x)];});
@@ -269,7 +269,7 @@ function path(points,color,width=2,dash=[]) {
   ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);
   points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();ctx.setLineDash([]);
 }
-function label(text,x,y,align='left',color='#aec1b7'){
+function label(text,x,y,align='left',color='#536d87'){
   ctx.font='11px Consolas, monospace';ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(text,x,y);
 }
 function draw(plot,error) {
@@ -277,7 +277,7 @@ function draw(plot,error) {
   canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));
   ctx.setTransform(dpr,0,0,dpr,0,0);
   if(error){
-    label('Awaiting valid equipment setup',w/2,h/2,'center','#dcf692');
+    label('Awaiting valid equipment setup',w/2,h/2,'center','#185eae');
     return;
   }
   if(plot.digital){digitalDraw(plot,w,h);return;}
@@ -285,10 +285,10 @@ function draw(plot,error) {
     const x=w/2,y=h/2,r=Math.min(x-27,y-23);
     const pt=(a,f)=>[x+r*f*Math.sin(a*rad),y-r*f*Math.cos(a*rad)];
     for(let i=1;i<=4;i++){
-      ctx.beginPath();ctx.strokeStyle='#31463d';ctx.arc(x,y,r*i/4,0,2*Math.PI);ctx.stroke();
+      ctx.beginPath();ctx.strokeStyle='#cbd9e6';ctx.arc(x,y,r*i/4,0,2*Math.PI);ctx.stroke();
       if(i<4)label((i-4)*10+' dB',x+4,y-r*i/4-2);
     }
-    for(let a=0;a<360;a+=45)path([[x,y],pt(a,1)],'#31463d',1);
+    for(let a=0;a<360;a+=45)path([[x,y],pt(a,1)],'#cbd9e6',1);
     label('0°',x,14,'center');label('±180°',x,h-7,'center');
     label('−90°',x-r-5,y+4,'right');label('90°',x+r+5,y+4);
     [...plot.series].reverse().forEach(s=>path(s.points.map(([a,p])=>pt(a,Math.max(0,(db(p)+40)/40))),colors[s.color],2,s.color?[5,4]:[]));
@@ -298,20 +298,20 @@ function draw(plot,error) {
   if(plot.bars){
     const left=51,right=w-17,top=21,bottom=h-45;
     const y=db=>top+(0-db)*(bottom-top)/50;
-    for(let i=0;i<=50;i+=10){path([[left,y(-i)],[right,y(-i)]],'#31463d',1);label('-'+i+' dB',left-5,y(-i)+4,'right');}
+    for(let i=0;i<=50;i+=10){path([[left,y(-i)],[right,y(-i)]],'#cbd9e6',1);label('-'+i+' dB',left-5,y(-i)+4,'right');}
     const step=(right-left)/4;
     plot.bars.forEach((b,i)=>{const x=left+(i+.5)*step;
       label(plot.labels[i].split(' · ')[0],x,bottom+18,'center');
       if(b===null){label('Source',x,top+20,'center');return;}
       const width=Math.min(step*.52,55);
-      ctx.fillStyle=i===plot.selected?colors[0]:'#438777';
+      ctx.fillStyle=i===plot.selected?colors[0]:'#79a8ce';
       ctx.fillRect(x-width/2,top,width,Math.max(1,y(b)-top));label(fixed(b,1),x,y(b)+14,'center');
     });
     label('Port',w/2,h-7,'center');return;
   }
   if(plot.jig){
     const x1=w*.21,x2=w*.73,y=h*.47,r=Math.min(h*.33,plot.radius*10);
-    path([[x1,y],[x2,y-r]],colors[0]);path([[x1,y],[x2,y+r]],colors[0]);path([[x1,y],[x2,y]],'#57776a',1,[4,3]);
+    path([[x1,y],[x2,y-r]],colors[0]);path([[x1,y],[x2,y+r]],colors[0]);path([[x1,y],[x2,y]],'#64859c',1,[4,3]);
     path([[x2,y-r-12],[x2,y+r+12]],colors[1],3);
     label('Fibre tip',x1,y+19,'center');label('Screen',x2,y+r+29,'center');
     label(fixed(plot.distance,1)+' mm',w*.46,y+18,'center');
@@ -327,7 +327,7 @@ function draw(plot,error) {
   const y=b=>y1-(b-ymin)*(y1-y0)/(ymax-ymin);
   for(let i=0;i<=5;i++){
     const f=i/5,xx=x0+(x1-x0)*f,yy=y1-(y1-y0)*f;
-    path([[xx,y0],[xx,y1]],'#31463d',1);path([[x0,yy],[x1,yy]],'#31463d',1);
+    path([[xx,y0],[xx,y1]],'#cbd9e6',1);path([[x0,yy],[x1,yy]],'#cbd9e6',1);
     label(fixed(xmin+(xmax-xmin)*f,xmax-xmin<12?2:1),xx,y1+15,'center');
     label(fixed(ymin+(ymax-ymin)*f,ymax-ymin<8?2:1),x0-6,yy+4,'right');
   }
@@ -432,7 +432,7 @@ function setActivity(next,part=0,reset=false){
   $('setup').hidden=!current.setup;$('connections').replaceChildren();$('controls').replaceChildren();
   for(const [name,spec] of Object.entries(configs))renderField(name,spec,current.setup&&name in current.setup?$('connections'):$('controls'));
   const bench=exercise.bench||(!current.subject?commPatch(current.id,variant):null);
-  setPatch(bench,reset);
+  workbench.classList.toggle('electronics',subject!=='COM');setPatch(bench,reset);selectPreview(bench);
   if(current.subject==='DEC')digitalControls(bench);
   if(current.animate){
     const play=element('button','Play wave');
@@ -573,6 +573,15 @@ button.physical-pin.selected{outline:2px solid #265e42;outline-offset:1px;backgr
 @media(prefers-reduced-motion:reduce){.part-placed .part-model,.model-instrument.measuring .model-display path,.model-bulb.fault,.wire-new{animation:none}.part-model{transition:none}}
 `;
 document.head.append(element('style',labStyle));
+document.head.append(element('style',String.raw`:root{color-scheme:light;--bg:#f4f7fb;--panel:#fff;--edge:#d3dee9;--text:#172e49;--muted:#516780;--lime:#155bb0;--mint:#175c9f;font-family:"Segoe UI",Arial,sans-serif}
+body{background:var(--bg);margin:0}header{background:white;border-bottom:1px solid #cbd9e7;min-height:64px;padding:10px 2.3%;gap:18px}.brand{color:#153958;letter-spacing:-.035em;font-size:1.2rem}.logo{color:white;background:#155bad;border-radius:9px;font-size:2rem;line-height:1}.tag{color:#4a6683;border:1px solid #cfdeeb;background:#f7faff;border-radius:5px}
+button,select{background:white;color:var(--text);border-color:#c5d4e1}button:hover{background:#eaf3ff;border-color:#7ea9d7}.primary,.primary:hover{color:white;background:#115ab2}.subject{padding:3px;border-radius:8px;border:1px solid #d9e3ec;background:#f5f8fb}.subject button{border:0;background:transparent;border-radius:5px;padding:7px 14px;color:#405b77}.subject button[aria-pressed=true]{background:#145db3;color:white}.shell{max-width:1700px;grid-template-columns:224px minmax(0,1fr)}aside{background:#f9fbfe;padding:27px 12px}aside h2{color:#24415e;font-weight:650}nav button{color:#465f79}nav button[aria-current=true]{background:#e2efff;border-color:#accbec;color:#114f97}nav b{color:#53749b}main{padding:24px clamp(14px,2.2vw,34px)}
+.intro{margin:0 0 16px;padding:0;display:grid;grid-template-columns:1fr minmax(240px,42%);overflow:hidden;background:white;border:1px solid #cad9e9;border-radius:12px}.intro-copy{padding:clamp(18px,2.5vw,39px);align-self:center}.intro-copy h1{line-height:1.04;margin:12px 0;letter-spacing:-.055em;color:#102e52}.intro-copy p{line-height:1.6;max-width:56ch}.intro:has(#viewer[hidden]){grid-template-columns:1fr}#eyebrow{color:#1963b4;letter-spacing:.12em;font-size:.68rem}.card{background:white;border-color:#cfdae6}.head{background:white;padding:11px 16px}.head h2{color:#163c61}#viewer{background-color:#edf5fe;background-image:linear-gradient(#b0cbe64a 1px,transparent 1px),linear-gradient(90deg,#b0cbe64a 1px,transparent 1px);background-size:18px 18px;position:relative;display:grid;grid-template-rows:auto 1fr auto;min-height:236px;border-left:1px solid #cddeef}#viewer[hidden]{display:none}.view-head,.view-foot{padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:6px}.view-head label{color:#365e87;font:650 .68rem Consolas,monospace;text-transform:uppercase;letter-spacing:.09em}.view-head select{max-width:64%;padding:3px 5px;font-size:.76rem}.view-foot{color:#4a6786;font-size:.72rem}.view-foot button{padding:2px 8px;border-radius:4px}.mesh-stage{height:160px;touch-action:none;cursor:grab;display:grid;place-items:center;user-select:none}.mesh-stage:active{cursor:grabbing}.mesh-stage svg{height:100%;width:100%;filter:drop-shadow(2px 5px 3px #45678a38)}.mesh-stage:focus-visible{outline:2px solid #175fb3;outline-offset:-3px}
+.parts-tray{gap:9px;scrollbar-color:#a3bcd5 #f0f5fa}.tray-wrap h3{color:#425e7c}.tray-part{display:grid;grid-template-columns:1fr;grid-template-rows:63px auto auto;min-width:115px;width:139px;text-align:center;padding:7px 8px;background:#f7faff;border-color:#d4dfeb;gap:2px}.tray-part strong{color:#244566}.tray-part span{color:#435e78}.tray-part[aria-pressed=true]{background:#e4effe}.part-scene.mini{width:100%;height:62px}.part-scene{height:62px}.part-scene>svg{width:92%;height:100%;filter:drop-shadow(1px 3px 2px #54698040)}.board-viewport{padding-top:8px}.patch-grid{border:1px solid #bfccd9;border-top:4px solid #fdfefe;background:linear-gradient(90deg,#e3eaf1,#fafcff 3%,#edf2f6 97%,#d1dbe4);box-shadow:0 3px 0 #a9b8c6,0 5px 10px #20384d1c;padding:13px}.board-slot{border:1px dashed #b6c7d9;background-color:#f4f7f9;background-image:radial-gradient(ellipse,#8a99a4 0 1px,#c2ccd4 1.3px,transparent 2px);background-size:10px 10px}.board-slot:has(.slot-target):hover{outline:1px solid #5998db}.slot-target{color:#4879a9;background:transparent}.slot-target:hover{background:#c6def459}.board-part{background:#f6faff9c}.move-part,.return-part{color:#193e61;background:#f5faff;border-color:#bdccdb}button.physical-pin{color:#243a50;background:linear-gradient(white,#d7e3ef);border-color:#aebfce}button.physical-pin.selected{outline-color:#155bb0;background:#cde4ff}.patch-title .tag.active{color:#15519c;border-color:#a6c7ea}.patch-card,.reading,.chart{background:#fff}.reading{background:#f6faff}.bench-route b{background:#f2f7fd}.logic-bit[aria-pressed=true]{color:white}.chart{background:#f9fbff}.board-instructions,.patch-bottom{color:#4a617a}.board-instructions{line-height:1.5}.intro #tabs button.active{color:#fff;background:#155bb0}.tray-wrap{padding-top:12px}.shell aside nav div{color:#51729a}
+@media(max-width:1000px){.shell{grid-template-columns:184px minmax(0,1fr)}.intro-copy{padding:20px}.subject button{padding:5px 8px}}
+@media(max-width:760px){.shell{display:block}aside{padding:8px 14px;border-bottom:1px solid var(--edge)}aside h2{margin:2px 0 6px;font-size:.85rem}aside nav{display:flex;gap:4px;overflow-x:auto}aside nav button{width:auto;white-space:nowrap}aside nav div{display:none}header{justify-content:space-between;padding:8px 14px;gap:6px}header>.tag{display:none}main{padding:12px}.intro{grid-template-columns:1fr}#viewer{border-left:0;border-top:1px solid #cddeef;min-height:0}.mesh-stage{height:143px}.intro-copy{padding:18px}.workspace{grid-template-columns:1fr}.subject button{font-size:.8rem}}
+.patch-grid.electronics .board-slot{border:1px solid #c7d2df;border-radius:7px;background-color:#f7f9fb;background-image:linear-gradient(to bottom,transparent 5%,#df7777 5% 6%,transparent 6% 11%,#5885c3 11% 12%,transparent 12% 46%,#e1e7ee 46% 48%,#cbd3dd 48% 50%,#fdfefe 50% 53%,transparent 53% 87%,#df7777 87% 88%,transparent 88% 93%,#5885c3 93% 94%,transparent 94%),radial-gradient(ellipse,#697883 0 1px,#b5c1cb 1.3px,transparent 2px);background-size:100% 100%,10px 10px}
+`));
 const patchCard=element('section',undefined,'card patch-card');
 patchCard.hidden=true;
 $('setup').after(patchCard);
@@ -631,6 +640,129 @@ function shapeFor(card){
   if(/^(U\d|NAND|NOR|NOT|XOR|AND|OR)/.test(card.id))return 'chip';
   return 'module';
 }
+// Meshes use millimetre-like relative units: X along the bench, Z up.
+function equipmentMesh(card){
+  const faces=[], anchors=[];
+  const face=(points,color)=>faces.push({points,color});
+  const metal='#cad3da', blue='#2866ac', brass='#d4ac66', black='#343d47', pcb='#33826c';
+  function block(x,y,z,w,d,h,color){
+    const p=[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]].map(([a,b,c])=>[x+(a-.5)*w,y+(b-.5)*d,z+c*h]);
+    for(const ids of [[3,2,1,0],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7],[4,5,6,7]])face(ids.map(i=>p[i]),color);
+  }
+  // Map a cross section to the end of an arm along X, Y or Z.
+  function pt(axis,t,u,v){return axis===0?[t,u,v]:axis===1?[u,t,v]:[u,v,t];}
+  function tube(axis,start,end,u,v,r,color,steps=24){
+    const rim=t=>Array.from({length:steps},(_,i)=>pt(axis,t,u+r*Math.cos(2*Math.PI*i/steps),v+r*Math.sin(2*Math.PI*i/steps)));
+    const a=rim(start), b=rim(end);face(a,color);face(b,color);
+    for(let i=0;i<steps;i++){const j=(i+1)%steps;face([a[i],a[j],b[j],b[i]],color);}
+  }
+  function arm(axis,sign,len,port){
+    const wide=axis===2?7:14,high=axis===2?14:7;
+    const rect=(t,w,h)=>[[-w,-h],[w,-h],[w,h],[-w,h]].map(([u,v])=>pt(axis,t,u,v));
+    const bridge=(a,b,color)=>{for(let i=0;i<4;i++){const j=(i+1)%4;face([a[i],a[j],b[j],b[i]],color);}};
+    const end=sign*len, near=end-sign*4;
+    bridge(rect(0,wide,high),rect(near,wide,high),blue);
+    bridge(rect(near,wide+7,high+7),rect(end,wide+7,high+7),brass);
+    bridge(rect(near,wide+7,high+7),rect(near,wide,high),brass);
+    bridge(rect(end,wide+7,high+7),rect(end,wide-1,high-1),brass);
+    face(rect(end+sign*.03,wide-1,high-1),'#242f3a');
+    for(const u of [-wide-3,wide+3])for(const v of [-high-3,high+3])tube(axis,end,end+sign*.1,u,v,1.55,'#4d4b48',10);
+    if(port)anchors.push({p:pt(axis,end,0,0),port});
+  }
+  const id=card.id,kind=shapeFor(card);
+  if(id==='TEE'){arm(0,-1,52,1);arm(0,1,52,2);arm(1,-1,47,3);arm(2,1,45,4);}
+  else if(['ISO','ATT','FREQ','LINE','KLY','LOAD'].includes(id)){
+    arm(0,-1,46);if(id!=='LOAD'&&id!=='KLY')arm(0,1,46);
+    block(0,0,-10,40,29,20,blue);
+    if(['FREQ','ATT','KLY','LINE'].includes(id)){tube(2,10,33,0,0,8,metal);tube(2,27,37,0,0,11,id==='KLY'?black:brass);}
+    if(id==='LINE')block(0,0,8,66,4,4,metal);
+  }else if(kind==='chip'){
+    const n=Math.max(4,Math.ceil(card.terminals.length/2)),len=n*7;
+    block(0,0,4,len,18,8,black);
+    for(let i=0;i<n;i++)for(const side of [-1,1]){
+      const x=(i-(n-1)/2)*7;block(x,side*10,7,2.5,5,1.6,metal);block(x,side*12,0,2.5,1.4,8,metal);
+    }
+    tube(2,12,12.3,-len/2+4,-5,1.4,'#b6c2cc');
+  }else if(['resistor','diode','coil','capacitor','electrolytic','transistor'].includes(kind)){
+    if(['resistor','diode','coil'].includes(kind)){
+      tube(0,-39,39,0,0,.85,metal);tube(0,-17,17,0,0,5,kind==='resistor'?'#d9be84':black);
+      let bands=['#99572e','#21262d','#cc463a','#bd993e'];
+      if(kind==='resistor'){const match=card.label.match(/(\d+(?:\.\d+)?)\s*([kM]?)Ω/);if(match){const n=+match[1]*({k:1000,M:1e6}[match[2]]||1),exp=Math.floor(Math.log10(n))-1,s=Math.round(n/10**exp),palette=['#20262d','#804329','#c23a39','#ee892c','#e2bd36','#438652','#3070ad','#875393','#929797','#efefeb'];if(exp>=0&&exp<10)bands=[palette[Math.floor(s/10)],palette[s%10],palette[exp],bands[3]];}}
+      (kind==='diode'?['#d4d9e0']:kind==='coil'?Array(10).fill('#ae7244'):bands).forEach((c,i,a)=>{const x=a.length===1?10:-13+i*25/(a.length-1);tube(0,x,x+1.8,0,0,5.25,c);});
+    }else{const count=kind==='transistor'?3:2;for(let i=0;i<count;i++)tube(2,-17,2,(i-(count-1)/2)*5,0,.8,metal);
+      tube(2,0,kind==='electrolytic'?23:14,0,0,kind==='transistor'?8:10,kind==='capacitor'?'#ca8b44':kind==='electrolytic'?blue:black);}
+  }else if(id==='DEV'||id==='TRAINER'||kind==='led'){
+    block(0,0,0,72,42,2.4,pcb);
+    for(const x of [-31,31])for(const y of [-16,16])tube(2,2.4,2.6,x,y,2,brass);
+    if(id==='DEV'){
+      if(/Ring/.test(card.label)){for(let i=0;i<48;i++){const ring=(j,r)=>[r*Math.cos(j*Math.PI/24),r*Math.sin(j*Math.PI/24),2.65];face([ring(i,12),ring(i+1,12),ring(i+1,10),ring(i,10)],brass);}for(const s of [-1,1])block(s*24,0,2.4,21,2,.35,brass);}
+      else{block(0,0,2.4,54,2,.4,brass);block(10,7,2.4,26,2,.4,brass);block(0,3.5,2.4,2,8,.4,brass);}
+      const n=card.terminals.length;for(let i=0;i<n;i++){const s=i%2?1:-1;tube(0,s*34,s*43,(n>2?(i<2?-8:8):0),4,4,brass,12);}
+    }else{const n=Math.min(card.terminals.length,8);for(let i=0;i<n;i++){const x=(i-(n-1)/2)*Math.min(8,48/n);if(kind==='led')tube(2,2.5,7,x,0,2.7,'#b84342');else{block(x,0,2.5,5,12,4,black);block(x,-2,6.5,4,4,3,metal);}}}
+  }else if(kind==='instrument'||kind==='source'){
+    block(0,0,0,65,31,30,'#d0d7de');block(0,-16,2,61,2,26,'#e2e7e9');block(-10,-17.3,8,33,1,16,'#273d50');
+    for(const x of [13,22])for(const z of [9,20])tube(1,-17,-20,x,z,3.1,z===20?blue:black);
+    for(const x of [-23,23])block(x,0,-3,9,22,3,black);
+  }else if(kind==='antenna'){block(0,0,-3,32,24,3,black);tube(2,0,25,0,0,2,metal);tube(0,-30,30,0,25,1.2,metal);for(let i=0;i<5;i++){let l=18-i*2;tube(1,-l,l,-22+i*11,25,1,metal);}}
+  else if(kind==='speaker'){tube(2,0,8,0,0,18,black);tube(2,8,9,0,0,14,'#596473');tube(2,9,12,0,0,5,black);}
+  else if(kind==='fibre'){for(let i=0;i<60;i++){let a=i*Math.PI/24,b=(i+1)*Math.PI/24;face([[25*Math.cos(a),20*Math.sin(a),i*.07],[27*Math.cos(a),22*Math.sin(a),i*.07],[27*Math.cos(b),22*Math.sin(b),i*.07],[25*Math.cos(b),20*Math.sin(b),i*.07]],'#d6782d');}}
+  else{block(0,0,0,40,24,12,id==='TERM'?black:blue);for(const s of [-1,1])tube(0,s*20,s*27,0,6,4,brass,12);}
+  return {faces,anchors};
+}
+// Split crossing faces once so openings, pins and traces remain visible at any angle.
+function surfaceTree(faces){
+  if(!faces.length)return null;
+  const pivot=faces[0], [a,b,c]=pivot.points;
+  const u=b.map((v,i)=>v-a[i]),v=c.map((q,i)=>q-a[i]);
+  const normal=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+  const size=Math.hypot(...normal);
+  if(size<1e-8)return surfaceTree(faces.slice(1));
+  const n=normal.map(x=>x/size),same=[pivot],low=[],high=[];
+  for(const f of faces.slice(1)){
+    const p=f.points,dist=p.map(point=>point.reduce((s,x,i)=>s+(x-a[i])*n[i],0));
+    const neg=dist.some(x=>x<-.0001),pos=dist.some(x=>x>.0001);
+    if(!neg||!pos){(neg?low:pos?high:same).push(f);continue;}
+    const sides=[[],[]];
+    for(let i=0;i<p.length;i++){
+      const j=(i+1)%p.length,d=dist[i],e=dist[j];
+      if(d<=.0001)sides[0].push(p[i]);
+      if(d>=-.0001)sides[1].push(p[i]);
+      if((d<-.0001&&e>.0001)||(d>.0001&&e<-.0001)){
+        const intersection=p[i].map((x,k)=>x+(p[j][k]-x)*d/(d-e));sides.forEach(s=>s.push(intersection));
+      }
+    }
+    [low,high].forEach((list,i)=>{if(sides[i].length>=3)list.push({points:sides[i],color:f.color});});
+  }
+  return {n,same,low:surfaceTree(low),high:surfaceTree(high)};
+}
+function orderedFaces(tree,view,out){
+  if(!tree)return;
+  const positive=tree.n.reduce((s,x,i)=>s+x*view[i],0)>=0;
+  orderedFaces(positive?tree.low:tree.high,view,out);out.push(...tree.same);
+  orderedFaces(positive?tree.high:tree.low,view,out);
+}
+
+const meshCache=new Map();
+function meshPicture(card,az=-.72,el=.48,labels=false){
+  const key=card.id+'|'+card.label+'|'+card.terminals.length;
+  if(!meshCache.has(key))meshCache.set(key,equipmentMesh(card));
+  const {faces,anchors}=meshCache.get(key), ca=Math.cos(az),sa=Math.sin(az),ce=Math.cos(el),se=Math.sin(el);
+  const project=([x,y,z])=>[x*ca-y*sa,(x*sa+y*ca)*se-z*ce,-(x*sa+y*ca)*ce-z*se];
+  const mesh=meshCache.get(key);mesh.tree??=surfaceTree(faces);
+  const ordered=[];orderedFaces(mesh.tree,[sa*ce,ca*ce,se],ordered);
+  const paths=ordered.map(f=>{const p=f.points.map(project),depth=p.reduce((a,b)=>a+b[2],0)/p.length;
+    const a=f.points[0],u=f.points[1].map((v,i)=>v-a[i]),v=f.points[2].map((q,i)=>q-a[i]);
+    const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],norm=Math.hypot(...n)||1;
+    const light=.70+.29*Math.abs((n[0]*.24+n[1]*.47+n[2]*.85)/norm);
+    const color='#'+[1,3,5].map(i=>Math.round(parseInt(f.color.slice(i,i+2),16)*light).toString(16).padStart(2,'0')).join('');
+    return {depth,p,svg:'<polygon points="'+p.map(t=>t[0].toFixed(2)+','+t[1].toFixed(2)).join(' ')+'" fill="'+color+'" stroke="'+color+'" stroke-width=".18"/>'};
+  });
+  const pts=paths.flatMap(p=>p.p),ext=i=>[Math.min(...pts.map(v=>v[i])),Math.max(...pts.map(v=>v[i]))], [l,r]=ext(0),[t,b]=ext(1);
+  const margin=labels?18:3;
+  const tags=labels?anchors.map(({p,port})=>{const [x,y]=project(p);return '<g transform="translate('+x+' '+y+')"><circle r="4.4" fill="#fff" stroke="#2659a0" stroke-width=".7"/><text y="1.6" text-anchor="middle" font-size="4.8" font-weight="bold" fill="#164581">'+port+'</text></g>';}).join(''):'';
+  return '<svg aria-hidden="true" viewBox="'+[l-margin,t-margin,r-l+2*margin,b-t+2*margin].join(' ')+'">'+paths.map(p=>p.svg).join('')+tags+'</svg>';
+}
+
 function modelFace(card,kind,small=false){
   const frame=element('div',undefined,'part-scene'+(small?' mini':''));
   frame.setAttribute('aria-hidden','true');
@@ -680,7 +812,8 @@ function modelFace(card,kind,small=false){
   if(['resistor','diode','coil','capacitor','electrolytic','transistor','chip'].includes(kind)){
     pkg.append(element('i',undefined,'model-leads'));
   }
-  frame.append(pkg);
+  if(!small && (kind==='led'||kind==='instrument'||kind==='source') && card.id!=='KLY')frame.append(pkg);
+  else frame.innerHTML=meshPicture(card,2.5,.52);
   return {frame,indicators,pkg,scopeTrace};
 }
 function pathWires(){
@@ -1590,6 +1723,35 @@ $('csv').onclick=()=>{
   const url=URL.createObjectURL(new Blob(['\uFEFF',table],{type:'text/csv;charset=utf-8'}));
   const a=element('a');a.href=url;a.download=subject+'-exp-'+key()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
-showSubject('DEC',true);
+let previewCards=[],previewYaw=2.5,previewPitch=.52;
+const previewSelect=$('view-select'),stage=$('mesh-stage');
+function drawPreview(){
+  const card=previewCards[previewSelect.selectedIndex];
+  if(!card)return;
+  stage.innerHTML=meshPicture(card,previewYaw,previewPitch,card.id==='TEE');
+  stage.setAttribute('aria-label','Rotate '+card.label+' with arrow keys or drag');
+  $('view-caption').textContent=card.id==='TEE'?'1 / 2  Collinear   ·   3  H-arm   ·   4  E-arm':card.label;
+}
+function resetView(){previewYaw=2.5;previewPitch=.52;drawPreview();}
+function selectPreview(config){
+  previewCards=config?.cards||[];
+  $('viewer').hidden=!previewCards.length;
+  previewSelect.replaceChildren(...previewCards.map(c=>new Option(c.label,c.id)));
+  const i=previewCards.findIndex(c=>['TEE','DEV','KLY','FIBRE','TX'].includes(c.id)||shapeFor(c)==='chip'||c.id==='D1'||c.id==='Q1');
+  if(previewCards.length)previewSelect.selectedIndex=Math.max(0,i);
+  resetView();
+}
+previewSelect.onchange=resetView;
+function rotateView(dx,dy){previewYaw+=dx;previewPitch=Math.max(-1,Math.min(1.2,previewPitch+dy));drawPreview();}
+let pointer=null;
+stage.onpointerdown=e=>{stage.setPointerCapture(e.pointerId);pointer=[e.clientX,e.clientY];};
+stage.onpointermove=e=>{if(!pointer)return;rotateView((e.clientX-pointer[0])*.012,(e.clientY-pointer[1])*.01);pointer=[e.clientX,e.clientY];};
+stage.onlostpointercapture=()=>pointer=null;
+stage.onkeydown=e=>{const d={ArrowLeft:[-.18,0],ArrowRight:[.18,0],ArrowUp:[0,.12],ArrowDown:[0,-.12]}[e.key];if(d){e.preventDefault();rotateView(...d);}};
+$('view-left').onclick=()=>rotateView(-.35,0);$('view-right').onclick=()=>rotateView(.35,0);
+
+lastSubject.set('COM',[circuits.find(c=>c.id==='2'),0]);
+showSubject('COM');
 window.addEventListener('resize',refresh);
 </script></body></html>
+
