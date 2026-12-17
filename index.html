@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#ffffff">
 <title>ECE Virtual Lab</title>
-<link rel="stylesheet" href="lab.css">
+<link rel="stylesheet" href="lab.css?v=20261217b">
 </head>
 <body>
 <header>
@@ -31,6 +31,10 @@
     </aside>
     <section class="center">
       <div class="topbar"><h2 id="boardName">Workbench</h2>
+        <div id="cuts" role="group" aria-label="Antenna measurement plane" hidden>
+          <button id="cutE" title="Set both rolls to 0°">E plane</button>
+          <button id="cutH" title="Set both rolls to 90°">H plane</button>
+        </div>
         <div class="tools">
           <button id="undo" title="Undo last edit" aria-label="Undo last edit" data-icon="undo"></button>
           <button id="clearBench" title="Clear workbench" aria-label="Clear workbench" data-icon="trash"></button>
@@ -67,9 +71,9 @@
 </main>
 <dialog id="popup"><div class="topbar"><h2 id="popupTitle"></h2><button id="close" data-icon="close" aria-label="Close"></button></div><div id="inside"></div></dialog>
 <script src="three.min.js"></script>
-<script src="models.js"></script>
+<script src="models.js?v=20261217b"></script>
 <script src="comm1.js"></script>
-<script src="equipment.js"></script>
-<script src="workbench.js"></script>
-<script src="lab.js"></script>
+<script src="equipment.js?v=20261217b"></script>
+<script src="workbench.js?v=20261217b"></script>
+<script src="lab.js?v=20261217b"></script>
 </body></html>
