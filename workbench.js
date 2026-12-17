@@ -36,7 +36,8 @@ function view(){
   if(!renderer){surface.width=width;surface.height=height;}
   if(renderer&&(surface.clientWidth!==surface.width/renderer.getPixelRatio()||surface.clientHeight!==surface.height/renderer.getPixelRatio()))
     renderer.setSize(width,height,false);
-  const span=Math.max(16.7,11.9*width/height)/zoom;
+  const microwave=current?.id==='1';
+  const span=Math.max(microwave?18.8:16.7,(microwave?12.4:11.9)*width/height)/zoom;
   camera.left=-span/2;camera.right=span/2;camera.top=span*height/width/2;camera.bottom=-camera.top;
   camera.position.copy(vec(Math.sin(yaw)*Math.cos(pitch*rad),Math.sin(pitch*rad),Math.cos(yaw)*Math.cos(pitch*rad)).multiplyScalar(45).add(viewCenter));
   camera.lookAt(viewCenter);camera.updateProjectionMatrix();camera.updateMatrixWorld();
@@ -54,12 +55,82 @@ function render(){
     stage.classList.toggle('narrow',narrow);
     for(const {node,point,dx,dy} of labels){
       const [x,y]=project(point);
-      node.style.left=x+dx+'px';node.style.top=y+dy+'px';
+      if(node.dataset.short){
+        const text=narrow?node.dataset.short:node.title;
+        if(node.textContent!==text)node.textContent=text;
+      }
+      const offset=narrow&&current.id==='1'&&['VS','MTR'].includes(node.dataset.part)?9:0;
+      node.style.left=x+dx+'px';node.style.top=y+dy+offset+'px';
     }
   });
 }
+function defaultPitch(){return isBread()?67:isBoard()?79:current.id==='1'?55:47;}
 function resetView(){
-  yaw=0;pitch=isBread()?67:isBoard()?79:47;zoom=1;viewCenter=vec(0,isBoard()?.25:.62,0);view();
+  yaw=0;pitch=defaultPitch();zoom=1;viewCenter=vec(0,isBoard()?.25:.62,0);view();
+  fitOverflow();
+}
+function fitOverflow(){
+  if(subject!=='COM'||!stage.clientWidth||!stage.clientHeight)return;
+  // Preserve placements made on a wider screen when returning to the smaller bench.
+  const w=stage.clientWidth,h=stage.clientHeight;
+  let factor=1;
+  for(const g of mounted.values()){
+    const [x,y]=project(g.position),b=screenBounds(g,false);
+    const extentX=Math.max(x+b.right-w/2,w/2-x-b.left);
+    const extentY=Math.max(y+b.bottom-h/2,h/2-y-b.top);
+    factor=Math.max(factor,(extentX+2)*2/w,(extentY+2)*2/h);
+  }
+  if(factor>1){zoom/=factor;view();}
+}
+function locatePart(id){
+  const g=mounted.get(id);if(!g)return;
+  const [x,y]=project(g.position);
+  if(x<25||y<25||x>stage.clientWidth-25||y>stage.clientHeight-25){
+    viewCenter.copy(g.position);viewCenter.y=.62;view();
+  }
+}
+// Convert a screen-space correction to a translation in the bench plane.
+function screenDelta(x,y){
+  const scale=(camera.right-camera.left)/stage.clientWidth;
+  const depth=y/Math.sin(pitch*rad);
+  return vec(x*Math.cos(yaw)+depth*Math.sin(yaw),0,depth*Math.cos(yaw)-x*Math.sin(yaw)).multiplyScalar(scale);
+}
+function screenBounds(g,includeLoads=true){
+  g.updateMatrixWorld(true);
+  const [x,y]=project(g.position);
+  let left=0,right=0,top=0,bottom=0;
+  g.traverse(m=>{
+    if(!m.isMesh||m.material.transparent)return;
+    if(!m.geometry.boundingBox)m.geometry.computeBoundingBox();
+    const {min,max}=m.geometry.boundingBox;
+    for(let n=0;n<8;n++){
+      const [u,v]=project(vec(n&1?max.x:min.x,n&2?max.y:min.y,n&4?max.z:min.z).applyMatrix4(m.matrixWorld));
+      left=Math.min(left,u-x);right=Math.max(right,u-x);top=Math.min(top,v-y);bottom=Math.max(bottom,v-y);
+    }
+  });
+  if(includeLoads&&g.userData.id==='TEE'){
+    for(const [id,pos] of activeBench.positions)if(pos.dock){
+      const load=makeModel(cardById(id));
+      mate(load,pos.dock,g);
+      const b=screenBounds(load,false),[u,v]=project(load.position);
+      left=Math.min(left,u-x+b.left);right=Math.max(right,u-x+b.right);
+      top=Math.min(top,v-y+b.top);bottom=Math.max(bottom,v-y+b.bottom);
+      disposeModel(load);
+    }
+  }
+  return {left,right,top,bottom};
+}
+function constrainToView(id,pos,bounds){
+  if(!stage.clientWidth||!stage.clientHeight)return;
+  if(!bounds){
+    const old=mounted.get(id),useOld=old&&!activeBench.positions.get(id)?.dock&&old.rotation.y===pos.rot;
+    const g=useOld?old:projectedModel(cardById(id),pos);
+    bounds=screenBounds(g);if(!useOld)disposeModel(g);
+  }
+  const [x,y]=project(vec(pos.x,0,pos.z));
+  const limit=(v,l,h)=>l>h?0:Math.max(l,Math.min(h,v))-v;
+  const shift=screenDelta(limit(x,3-bounds.left,stage.clientWidth-3-bounds.right),limit(y,3-bounds.top,stage.clientHeight-3-bounds.bottom));
+  pos.x+=shift.x;pos.z+=shift.z;
 }
 function setMode(next){
   mode=next;
@@ -71,8 +142,8 @@ function magnify(factor){zoom=Math.min(4,Math.max(.5,zoom*factor));view();}
 $('out').onclick=()=>magnify(.82);
 $('in').onclick=()=>magnify(1/.82);
 $('fit').onclick=resetView;
-$('top').onclick=()=>{yaw=0;pitch=pitch>88?(isBread()?67:isBoard()?79:47):89.9;view();};
-$('expand').onclick=()=>{document.body.classList.toggle('wide');view();};
+$('top').onclick=()=>{yaw=0;pitch=pitch>88?defaultPitch():89.9;view();};
+$('expand').onclick=()=>{document.body.classList.toggle('wide');view();if(!document.body.classList.contains('wide')&&zoom<=1)fitOverflow();};
 stage.addEventListener('wheel',e=>{
   e.preventDefault();
   const before=onPlane(e);
@@ -148,6 +219,7 @@ function holeStrip(hole){
   return row<2||row>11?'rail '+row:'strip '+col+' '+(row<7?'top':'bottom');
 }
 function implicitConnections(){
+  if(current.id==='2')return [...activeBench.positions].filter(([,p])=>p.dock).map(([id,p])=>[id+'.IN',p.dock]);
   if(!isBread())return [];
   const edges=[];
   for(const [id,{point,card}] of pins){
@@ -200,12 +272,19 @@ function makeModel(card){
 }
 function projectedModel(card,pos){
   const g=makeModel(card);
-  g.position.set(pos.x,pos.y||0,pos.z);g.rotation.y=pos.rot||0;g.updateMatrixWorld();
+  if(current.id==='1')g.scale.setScalar(1.25);
+  g.position.set(pos.x,pos.y||0,pos.z);g.rotation.y=kindFor(card)==='stand'?standYaw():pos.rot||0;g.updateMatrixWorld();
   return g;
+}
+function mate(g,port,tee=mounted.get('TEE')){
+  const face=tee.userData.ports.get(port.at(-1));
+  g.quaternion.copy(tee.quaternion).multiply(face.orientation);
+  g.position.copy(tee.localToWorld(face.local.clone())).sub(g.userData.ports.get('IN').local.clone().applyQuaternion(g.quaternion));
+  g.updateMatrixWorld(true);
 }
 function addShadow(g,card){
   if(kindFor(card)==='fixed')return;
-  const width=kindFor(card)==='discrete'?1.9:card.id==='TEE'?5.6:4.7;
+  const width=kindFor(card)==='discrete'?1.9:card.id==='TEE'?5.6:isLoad(card.id)?3.1:4.7;
   const shadow=decal(g,0,.009,0,width,width*.76,(ctx,w,h)=>{
     ctx.scale(w,h);
     const shade=ctx.createRadialGradient(.53,.52,.03,.53,.52,.51);
@@ -217,18 +296,33 @@ function rebuild(){
   for(const g of mounted.values())disposeModel(g);
   mounted.clear();labels.length=0;pins.clear();$('markers').replaceChildren();
   for(const [id,pos] of activeBench.positions){
-    const card=cardById(id),kind=kindFor(card),g=projectedModel(card,pos);
-    addShadow(g,card);scene.add(g);mounted.set(id,g);
+    const card=cardById(id),g=projectedModel(card,pos);
+    if(!pos.dock)addShadow(g,card);
+    scene.add(g);mounted.set(id,g);
+  }
+  for(const [id,pos] of activeBench.positions){
+    const card=cardById(id),kind=kindFor(card),g=mounted.get(id);
+    if(pos.dock)mate(g,pos.dock);
     const compact=['fixed','discrete','chip'].includes(kind);
     if(kind!=='fixed'){
       const title=element('button',compact?id:card.label,'partlabel');
       title.dataset.part=id;title.title=card.label;
       title.onclick=()=>selectPart(id);
       const above=kind==='chip'||kind==='discrete';
-      const labelPos=vec(0,0,above?(kind==='chip'||card.terminals.length>3?-1.08:-.56):id==='TEE'?2.94:kind==='stand'?1.15:kind==='block'?1.1:isBread()?-1.38:1.82);
+      const labelPos=vec(0,0,above?(kind==='chip'||card.terminals.length>3?-1.08:-.56):id==='TEE'?2.94:kind==='stand'?1.15:kind==='block'?1.1:isBread()?-1.38:isLoad(id)?1.28:current.id==='1'?.88:1.82);
       labelPos.add(g.position);
       if(id==='TEE')labelPos.x+=.66;
-      placeLabel(title,labelPos,0,above||isBread()?-7:17);
+      const onCase=current.id==='1'&&isInstrument(id);
+      if(onCase)labelPos.copy(g.localToWorld(vec(0,1.84,-.07)));
+      if(current.id==='1')title.dataset.short=({ATT:'Attenuator',FREQ:'Freq. meter',LINE:'Slotted line',LOAD:'Load',MTR:'Power meter',VS:'VSWR'})[id]||card.label;
+      if(kind==='stand')title.dataset.short=id+' antenna';
+      if(isLoad(id)&&!pos.dock)title.dataset.short='Load '+id[1];
+      if(pos.dock){
+        title.textContent=id[1]+' · P'+pos.dock.at(-1);title.classList.add('docked');
+        title.title=card.label+' on port '+pos.dock.at(-1)+' · Drag to detach';
+        labelPos.copy(g.localToWorld(vec(0,.73,.92)));
+      }
+      placeLabel(title,labelPos,0,pos.dock?(pos.dock==='TEE.4'?-19:15):onCase?0:above||isBread()?-7:17);
     }
     for(const [pin,port] of g.userData.ports){
       const code=id+'.'+pin,point=g.localToWorld(port.local.clone());
@@ -236,10 +330,20 @@ function rebuild(){
       const node=element('button',compact?pin:undefined,'pin'+(compact?' compact':''));
       if(kind==='discrete'&&card.terminals.length>=3)node.classList.add('dense');
       node.dataset.pin=code;node.title=id+' · '+name;node.setAttribute('aria-label',code+' · '+name);
-      node.onclick=()=>connect(code);
+      node.onclick=e=>{if(code!=='LINE.PROBE'||!e.detail||mode!=='move')connect(code);};
       pins.set(code,{point,node,card});
+      if(isLoad(id)||attachedTo(code))continue;
       placeLabel(node,point);
-      if(!compact)placeLabel(element('span',port.label,'pintext'),point,port.dx,port.dy);
+      if(!compact){
+        const caption=element('span',port.label,'pintext');
+        if(code==='LINE.PROBE'){
+          caption.textContent='Probe · '+values.pos.toFixed(2)+' cm';
+          g.userData.probeLabel=caption;
+          node.title='Click to wire or drag along the slot. Hold Shift for fine travel.';
+        }
+        if(code==='KLY.RF')placeLabel(caption,point,-20,0);
+        else placeLabel(caption,point,port.dx,port.dy);
+      }
       if(kind==='fixed'&&(id==='LED'||!['5V','GND'].includes(pin))){
         const b=element('button','0','pinLed');b.dataset.signal=pin;b.dataset.io=id;
         if(id==='TRAINER')b.onclick=()=>toggleInput(pin);else b.disabled=true;
@@ -252,6 +356,7 @@ function rebuild(){
 function endpoint(code){return code.startsWith('@')?holePoint(code):pins.get(code)?.point;}
 function routeCable(codeA,codeB,type,color,index){
   const a=endpoint(codeA),b=endpoint(codeB),g=group(cables);
+  g.userData.ends=[codeA,codeB];
   const board=isBoard(),jumper=type==='Jumper',coax=type==='Coaxial',thick=coax||type==='BNC probe';
   const r=jumper?.031:thick?.065:.047;
   const dist=a.distanceTo(b),side=index%2?1:-1;
@@ -295,7 +400,7 @@ function routeCable(codeA,codeB,type,color,index){
     }
     if(codeA.startsWith('KLY')||codeB.startsWith('KLY')){
       const start=codeA.startsWith('KLY')?a:b,end=start===a?b:a;
-      const elbow=vec(end.x-.42,end.y,start.z+.42),bend=vec(elbow.x,end.y,end.z);
+      const elbow=vec(end.x-.29,end.y,start.z+.42),bend=vec(elbow.x,end.y,end.z);
       guide(start,elbow);guide(elbow,bend);guide(bend,end);
     }else guide(a,b);
     return;
@@ -341,11 +446,11 @@ function routeCable(codeA,codeB,type,color,index){
         u.set(end.x+.26,.33,c.z+1.34);
       }
     }
-    if(current.id==='1'){
-      const reverse=codeA==='LINE.PROBE',m=reverse?pb.tip:pa.tip;
-      const gap=m.x+(m.x<0?3.88:1.04);
-      (reverse?q:p).set(gap,.22,m.z-.04);mid.set(gap,.34,2.15);
-      (reverse?p:q).set(gap,.96,.92);
+    if(current.id==='1'&&(codeA==='LINE.PROBE'||codeB==='LINE.PROBE')){
+      const reverse=codeA==='LINE.PROBE',m=reverse?pb.tip:pa.tip,probe=reverse?pa.tip:pb.tip;
+      const gap=m.x+(m.x<0?4.6:-1.05);
+      (reverse?q:p).set(gap,.22,m.z+.08);mid.set(gap,.34,m.z-2.3);
+      (reverse?p:q).set(probe.x*.7+gap*.3,1.67,probe.z+1.62);
     }
     through=[p,mid,q];
   }
@@ -353,6 +458,18 @@ function routeCable(codeA,codeB,type,color,index){
   const tube=new T.TubeGeometry(new T.CatmullRomCurve3(points),48,r,8,false);
   const cable=body(g,tube,color,0,0,0);
   cable.userData.tube=true;cable.userData.route=points;
+}
+function updateProbe(){
+  const g=mounted.get('LINE');
+  if(!g)return;
+  g.userData.slide(values.pos);
+  g.userData.probeLabel.textContent='Probe · '+values.pos.toFixed(2)+' cm';
+  const pin='LINE.PROBE';
+  pins.get(pin).point.copy(g.localToWorld(g.userData.ports.get('PROBE').local.clone()));
+  for(const cable of [...cables.children])if(cable.userData.ends.includes(pin))disposeModel(cable);
+  activeBench.wires.forEach(([a,b,type,color],i)=>{
+    if(a===pin||b===pin)routeCable(a,b,type,parseInt(color.slice(1),16),i);
+  });
 }
 function renderWires(){
   while(cables.children.length)disposeModel(cables.children[0]);
@@ -377,7 +494,9 @@ function renderSelection(){
   const add=(symbol,label,fn)=>{
     const b=element('button',symbol);b.title=label;b.setAttribute('aria-label',label);b.onclick=fn;area.append(b);
   };
-  if(kindFor(card)!=='chip'&&kindFor(card)!=='stand'){
+  if(activeBench.positions.get(card.id)?.dock){
+    add('Detach','Detach matched load',()=>{remember();releaseLoad(card.id);changed();});
+  }else if(kindFor(card)!=='chip'&&kindFor(card)!=='stand'){
     add('↻','Rotate component',()=>{
       const p=activeBench.positions.get(card.id);
       movePart(card.id,p.x,p.z,p.rot+(kindFor(card)==='discrete'?Math.PI:Math.PI/4));
@@ -394,53 +513,130 @@ function hitPart(e){
   while(g&&!g.userData.id)g=g.parent;
   return g?.userData.id;
 }
+function moveMesh(id,offset){
+  const g=mounted.get(id);
+  g.position.add(offset);
+  // The marker and its caption share one vector.
+  for(const {node,point} of labels)if(node.dataset.part===id)point.add(offset);
+  for(const [code,pin] of pins)if(code.startsWith(id+'.'))pin.point.add(offset);
+}
+function dropTarget(id,e){
+  const r=stage.getBoundingClientRect();
+  let nearest=null,best=Math.max(28,Math.min(74,stage.clientWidth/(camera.right-camera.left)*1.17));
+  for(const [code,pin] of pins){
+    if(!code.startsWith('TEE.'))continue;
+    const [x,y]=project(pin.point);
+    let d=Math.hypot(e.clientX-r.left-x,e.clientY-r.top-y);
+    if(!draggedCard&&mounted.has(id)){
+      const [u,v]=project(endpoint(id+'.IN'));
+      d=Math.min(d,Math.hypot(u-x,v-y)+9);
+    }
+    const free=!otherEnd(code)&&(!attachedTo(code)||attachedTo(code)===id);
+    pin.node.classList.toggle('target',free);
+    pin.node.classList.remove('snap');
+    if(d<best){nearest=code;best=d;}
+  }
+  if(nearest&&!otherEnd(nearest)&&!attachedTo(nearest))pins.get(nearest).node.classList.add('snap');
+  return nearest;
+}
+function clearTargets(){
+  for(const {node} of pins.values())node.classList.remove('target','snap');
+}
+function grabProbe(e,g){
+  // Project the rail into the current view so movement follows it, even after orbiting.
+  const [x,y]=project(g.localToWorld(vec(railX(0),1.29,0)));
+  const [u,v]=project(g.localToWorld(vec(railX(10),1.29,0)));
+  action={kind:'probe',x:e.clientX,y:e.clientY,ax:u-x,ay:v-y,start:values.pos,
+    fromPin:e.target.dataset.pin==='LINE.PROBE',pointer:e.pointerId};
+  stage.setPointerCapture(e.pointerId);
+}
+function flushSlide(a){
+  if(a.frame){cancelAnimationFrame(a.frame);a.frame=0;}
+  if(action!==a||a.next===undefined)return;
+  changeField('pos',a.next);
+}
 stage.addEventListener('pointerdown',e=>{
+  if(action||e.button!==0)return;
+  if(e.target.dataset.pin==='LINE.PROBE'&&mode==='move')return grabProbe(e,mounted.get('LINE'));
   if(e.target.closest('button:not(.partlabel),#focus,#media,#view,#mode'))return;
-  const id=hitPart(e),p=activeBench.positions.get(id);
+  const id=hitPart(e),p=activeBench.positions.get(id),part=mounted.get(id);
   if(mode==='move'&&!e.target.dataset.part){
     const r=stage.getBoundingClientRect();
     for(const g of mounted.values()){
       const k=g.userData.knob;
-      if(!k?.name)continue;
+      if(!k?.name||id&&part!==g)continue;
       const [x,y]=project(g.localToWorld(k.point.clone()));
-      if(Math.hypot(e.clientX-r.left-x,e.clientY-r.top-y)<Math.max(7,k.radius*r.width/(camera.right-camera.left))){
-        action={kind:'tune',name:k.name,x:e.clientX,y:e.clientY,start:values[k.name]};
+      if(Math.hypot(e.clientX-r.left-x,e.clientY-r.top-y)<Math.max(8,k.radius*g.scale.x*r.width/(camera.right-camera.left))){
+        if(k.name==='pos')return grabProbe(e,g);
+        action={kind:'tune',name:k.name,x:e.clientX,y:e.clientY,start:values[k.name],pointer:e.pointerId};
         stage.setPointerCapture(e.pointerId);
         notify(settings[k.name].label+' · Drag vertically to tune');return;
       }
     }
   }
   const kind=mode==='move'&&p&&kindFor(cardById(id))!=='fixed'?'part':mode;
-  action={kind,id,x:e.clientX,y:e.clientY,origin:onPlane(e),p,startYaw:yaw,startPitch:pitch,moved:false};
+  action={kind,id,x:e.clientX,y:e.clientY,origin:onPlane(e),p,startYaw:yaw,startPitch:pitch,moved:false,pointer:e.pointerId};
+  if(kind==='part'){
+    action.start=part.position.clone();
+    if(subject==='COM')action.bounds=screenBounds(part);
+  }
   stage.setPointerCapture(e.pointerId);
 });
+function dragPart(a,e){
+  const next=a.start.clone().add(onPlane(e).sub(a.origin)),g=mounted.get(a.id);
+  if(a.bounds)constrainToView(a.id,next,a.bounds);
+  const offset=next.sub(g.position);
+  moveMesh(a.id,offset);
+  if(a.id==='TEE')for(const [id,p] of activeBench.positions)if(p.dock)moveMesh(id,offset);
+  if(isLoad(a.id))dropTarget(a.id,e);
+  if(activeBench.wires.some(([a1,b])=>[a1,b].some(code=>code.startsWith(a.id+'.'))))renderWires();
+  else render();
+}
 stage.addEventListener('pointermove',e=>{
-  if(!action)return;
+  if(action?.pointer!==e.pointerId)return;
   const a=action,dx=e.clientX-a.x,dy=e.clientY-a.y;
-  if(!a.moved&&Math.hypot(dx,dy)<4)return;
+  if(!a.moved&&Math.hypot(dx,dy)<(a.kind==='probe'?1:4))return;
   a.moved=true;
-  if(a.kind==='tune'){
+  if(a.kind==='probe'){
+    const travel=(dx*a.ax+dy*a.ay)/(a.ax*a.ax+a.ay*a.ay);
+    const delta=(travel-(a.travel||0))*(e.shiftKey?1:10);
+    a.next=Math.min(10,Math.max(0,(a.next??a.start)+delta));
+    a.travel=travel;
+    if(!a.frame)a.frame=requestAnimationFrame(()=>flushSlide(a));
+  }else if(a.kind==='tune'){
     const spec=settings[a.name];
     changeField(a.name,a.start-dy*(e.shiftKey?spec.step/4:(spec.max-spec.min)/180));
     notify(spec.label+' · '+values[a.name]+' '+(spec.unit||''));
   }else if(a.kind==='orbit'){
     yaw=a.startYaw-dx*.009;pitch=Math.max(18,Math.min(89.9,a.startPitch+dy*.32));view();
   }else if(a.kind==='part'){
-    const delta=onPlane(e).sub(a.origin),g=mounted.get(a.id);
-    const next=vec(a.p.x+delta.x,a.p.y||0,a.p.z+delta.z);
-    const offset=next.clone().sub(g.position);
-    for(const l of labels)if(l.node.dataset.part===a.id||l.node.dataset.pin?.startsWith(a.id+'.'))l.point.add(offset);
-    g.position.copy(next);renderWires();
+    dragPart(a,e);
   }else{
     viewCenter.add(a.origin.clone().sub(onPlane(e)));view();
   }
 });
 stage.addEventListener('pointerup',e=>{
-  const a=action;if(!a)return;action=null;
+  const a=action;if(a?.pointer!==e.pointerId)return;
+  if(a.kind==='probe'){
+    if(a.frame)flushSlide(a);
+    if(!a.moved&&a.fromPin)connect('LINE.PROBE');
+    action=null;return;
+  }
+  action=null;
   if(a.kind==='tune')return;
   if(a.kind==='part'){
     const g=mounted.get(a.id);selectPart(a.id);
-    if(a.moved)movePart(a.id,g.position.x,g.position.z,a.p.rot);
+    if(a.moved){
+      if(isLoad(a.id)){
+        const target=dropTarget(a.id,e);clearTargets();
+        if(target){dockLoad(a.id,target);return;}
+        if(a.p.dock){
+          const p=onPlane(e);
+          movePart(a.id,p.x,p.z,a.p.rot);return;
+        }
+      }
+      movePart(a.id,g.position.x,g.position.z,a.p.rot);
+    }
   }else if(!a.moved&&mode==='move'){
     const p=onPlane(e);
     if(isBread())ray.ray.intersectPlane(new T.Plane(vec(0,1,0),-.23),p);
@@ -449,16 +645,34 @@ stage.addEventListener('pointerup',e=>{
     else {selectedPin=null;selectPart(null);renderWires();refresh();}
   }
 });
-stage.addEventListener('pointercancel',()=>{action=null;rebuild();});
-stage.ondragover=e=>e.preventDefault();
+function cancelDrag(e){
+  if(action?.pointer!==e.pointerId)return;
+  action=null;rebuild();refresh();
+}
+stage.addEventListener('pointercancel',cancelDrag);
+stage.addEventListener('lostpointercapture',cancelDrag);
+let draggedCard=null;
+stage.ondragover=e=>{
+  e.preventDefault();
+  if(isLoad(draggedCard))dropTarget(draggedCard,e);
+};
+document.addEventListener('dragend',()=>{draggedCard=null;clearTargets();});
 stage.ondrop=e=>{
   e.preventDefault();
   const id=e.dataTransfer.getData('text/plain'),p=onPlane(e);
-  if(cardById(id))movePart(id,p.x,p.z);
+  if(!cardById(id))return;
+  if(isLoad(id)){
+    const target=dropTarget(id,e);clearTargets();
+    if(target){dockLoad(id,target);return;}
+  }
+  movePart(id,p.x,p.z);
 };
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
-    selectedPin=null;selectPart(null);document.body.classList.remove('wide');setMode('move');renderWires();refresh();
+    if(action)cancelDrag(action);
+    selectedPin=null;selectPart(null);
+    if(document.body.classList.contains('wide'))$('expand').click();
+    setMode('move');renderWires();refresh();
   }
 });
 
