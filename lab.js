@@ -30,6 +30,12 @@ const benches=new Map(),recent=new Map();
 const isBread=()=>subject==='AEC'||subject==='C1'&&current.number<=6;
 const isBoard=()=>isBread()||subject==='DEC';
 const rfLab=()=>subject==='COM'&&['1','2','3','4a','4b','6'].includes(current.id);
+const isLoad=id=>current.id==='2'&&(id==='LA'||id==='LB');
+const attachedTo=port=>['LA','LB'].find(id=>activeBench.positions.get(id)?.dock===port);
+const standYaw=()=>{
+  const tx=activeBench.positions.get('TX'),rx=activeBench.positions.get('RX');
+  return tx&&rx?Math.atan2(tx.z-rx.z,rx.x-tx.x):0;
+};
 const cardById=id=>activeBench.config.cards.find(c=>c.id===id);
 const allPins=()=>activeBench.config.cards.flatMap(card=>card.terminals.map(([p])=>endpointId(card,p)));
 const numberLabel=c=>String(c.number??c.id).toUpperCase().padStart(2,'0');
@@ -98,12 +104,12 @@ function defaultLocation(card,index){
     return {x:(i-(instruments.length-1)/2)*3.94,z:-3.52,rot:0};
   }
   let map={};
-  if(current.id==='1')map={KLY:[-4.9,-3.3,0],ISO:[-5.6,0,0],ATT:[-2.8,0,0],FREQ:[0,0,0],LINE:[2.8,0,0],LOAD:[5.6,0,0],MTR:[-3.4,3.15,0],VS:[3.4,3.15,0]};
+  if(current.id==='1')map={KLY:[-4.72,-4.16,0],ISO:[-7.4,0,0],ATT:[-3.7,0,0],FREQ:[0,0,0],LINE:[3.7,0,0],LOAD:[7.4,0,0],MTR:[-3.65,4.33,0],VS:[3.65,4.33,0]};
   if(['8','9'].includes(current.id))map={SRC:[-2.75,0,0],FIELD:[3.7,0,0]};
-  if(current.id==='2')map={RF:[-4.89,-2.75,.14],MTR:[4.89,-2.75,-.17],TEE:[0,.5,-.56],TERM:[-4.86,3.2,.29],VS:[4.85,3.35,-.13]};
+  if(current.id==='2')map={RF:[-5.6,-3.55,.14],MTR:[5.3,-3.32,-.17],TEE:[0,.4,-.56],LA:[-6.8,3,2.56],LB:[-4.05,3,2.56],VS:[6.2,3.48,-.09]};
   if(['3','4a','4b'].includes(current.id))map={RF:[-5,-3,.12],MTR:[5,-3,-.12],DEV:[0,1,-.29],TERM:[-4.9,3.65,.14],PAD:[-4.8,.53,-.25],VS:[5,3.35,-.13]};
   if(id==='PATCH'||id==='VNA')map={VNA:[-4.43,-.3,.18],PATCH:[2,.52,-.4]};
-  if(current.id==='6')map={RF:[-5,3.45,.1],MTR:[5,3.45,-.1],TX:[-2,-.45,0],RX:[2,-.45,0],PAD:[0,3.4,0],VS:[0,-3.83,0]};
+  if(current.id==='6')map={RF:[-5,3.45,.1],MTR:[5,3.45,-.1],TX:[-2,-.45,0],RX:[2,-.45,0],PAD:[0,3.4,0],VS:[-5.6,-3.65,.16]};
   const count=activeBench.config.cards.length,cols=count>6?4:count>2?3:2;
   const [x,z,rot]=map[id]||[(index%cols-(cols-1)/2)*Math.min(4.75,15/cols),count<=cols?0:index<cols?-2.5:2.1,0];
   return {x,z,rot};
@@ -120,10 +126,32 @@ function remember(){
   b.history.push({positions:new Map(b.positions),wires:b.wires.slice(),distance:values.distance});
   if(b.history.length>100)b.history.shift();
 }
+function dockLoad(id,port){
+  if(!isLoad(id)||!/^TEE\.[1-4]$/.test(port)||!pins.has(port))return false;
+  if(attachedTo(port)===id){rebuild();refresh();return true;}
+  if(attachedTo(port)||otherEnd(port)){
+    notify('Port '+port.at(-1)+' is occupied. Use a free flange.');rebuild();refresh();return false;
+  }
+  const card=cardById(id);
+  const saved=activeBench.positions.get(id)||defaultLocation(card);
+  remember();
+  activeBench.positions.set(id,{...saved,dock:port});
+  selectedPart=id;changed();
+  notify(card.label+' attached to port '+port.at(-1)+'. Drag it away to release.');
+  return true;
+}
+function releaseLoad(id){
+  const p=activeBench.positions.get(id);
+  if(!p?.dock)return;
+  const {dock,...rest}=p;
+  activeBench.positions.set(id,rest);
+}
 function movePart(id,x,z,rotation){
   const card=cardById(id),kind=kindFor(card);
   if(kind==='fixed')return;
-  const old=activeBench.positions.get(id),pos={x:clamp(x,6.65),z:clamp(z,4.35),rot:rotation??old?.rot??0};
+  const old=activeBench.positions.get(id),pos={x,z,rot:rotation??old?.rot??0};
+  if(subject!=='COM'){pos.x=clamp(x,6.65);pos.z=clamp(z,4.35);}
+  else constrainToView(id,pos);
   if(kind==='chip'){
     const slots=Array.from({length:6},(_,i)=>({x:(i%3-1)*4.93,z:i<3?-1.22:1.31,y:.33}));
     const available=slots.filter(p=>![...activeBench.positions].some(([key,v])=>id!==key&&v.x===p.x&&v.z===p.z));
@@ -143,26 +171,30 @@ function movePart(id,x,z,rotation){
   if(kind==='stand'){
     const other=activeBench.positions.get(id==='TX'?'RX':'TX');
     if(other){
-      const sign=id==='TX'?-1:1;
-      const distance=Math.max(.6,Math.min(3,Math.round((pos.x-other.x)*sign/4*10)/10));
-      pos.x=other.x+sign*distance*4;pos.z=other.z;
-      if(Math.abs(pos.x)>6.9){notify('Move the other stand or reduce the spacing.');rebuild();return;}
+      const dx=pos.x-other.x,dz=pos.z-other.z,len=Math.hypot(dx,dz);
+      if(len<.01){notify('Separate the antenna stands.');rebuild();return;}
+      const separation=Math.max(2.4,Math.min(12,Math.round(len/.4)*.4));
+      pos.x=other.x+dx*separation/len;pos.z=other.z+dz*separation/len;
+      if(len>12)notify('Maximum spacing is 3 m. Move the other tripod closer.');
     }
   }
   const collision=[...activeBench.positions].some(([key,v])=>{
-    if(id===key||kindFor(cardById(key))==='fixed')return false;
+    if(id===key||kindFor(cardById(key))==='fixed'||v.dock)return false;
+    if(subject==='COM')return Math.hypot(pos.x-v.x,pos.z-v.z)<1.12;
     const tiny=kind==='discrete'||kindFor(cardById(key))==='discrete';
     return Math.abs(pos.x-v.x)<(tiny?1.45:2.28)&&Math.abs(pos.z-v.z)<(tiny?.49:1.56);
   });
   if(collision){notify('That space is occupied. Try a free position.');rebuild();return;}
   remember();activeBench.positions.set(id,pos);
   if(kind==='stand'&&activeBench.positions.has('TX')&&activeBench.positions.has('RX')){
-    values.distance=Number((Math.abs(activeBench.positions.get('TX').x-activeBench.positions.get('RX').x)/4).toFixed(1));syncField('distance');
+    const tx=activeBench.positions.get('TX'),rx=activeBench.positions.get('RX');
+    values.distance=Number((Math.hypot(tx.x-rx.x,tx.z-rx.z)/4).toFixed(1));syncField('distance');
   }
   selectedPart=id;changed();
 }
 function removePart(id){
   remember();activeBench.positions.delete(id);
+  if(id==='TEE')for(const load of ['LA','LB'])releaseLoad(load);
   activeBench.wires=activeBench.wires.filter(([a,b])=>![a,b].some(t=>t.startsWith(id+'.')));
   selectedPart=null;changed();
 }
@@ -202,6 +234,7 @@ function leadColor(a,b){
   return palette[[0,2,3,4][activeBench.wires.length%4]];
 }
 function connect(code){
+  if(isLoad(code.split('.')[0])||attachedTo(code)){notify('Drag the matched load onto a free flange.');return;}
   if(!selectedPin){selectedPin=code;renderWires();refresh();return;}
   if(selectedPin===code){selectedPin=null;renderWires();refresh();return;}
   const a=selectedPin,b=code,wires=activeBench.wires;
@@ -231,9 +264,11 @@ function rfConnections(){
   const out=otherEnd(meter);
   if(id==='2'){
     const source=otherEnd('RF.OUT');
-    if(source?.startsWith('TEE.'))values.input=ports[Number(source.at(-1))-1];
-    if(out?.startsWith('TEE.'))values.det=ports[Number(out.at(-1))-1];
-    if(values.input===values.det)values.det=ports.find(p=>p!==values.input);
+    const free=[ports[2],ports[0],ports[1],ports[3]].filter(p=>!attachedTo('TEE.'+p[0]));
+    const detector=free.find(p=>'TEE.'+p[0]===out);
+    values.input=free.find(p=>'TEE.'+p[0]===source)||free.find(p=>p!==detector);
+    values.det=detector||free.find(p=>p!==values.input);
+    if(free.length>2)values.load='Open';
   }else{
     values.path=hasPair('PAD.OUT',meter)?'Direct reference':'Device in circuit';
     if(id==='3'&&/^DEV\.[234]$/.test(out))values.port=current.setup.port.options[Number(out.at(-1))-2];
@@ -270,7 +305,9 @@ function checkPatch(){
   $('reference').replaceChildren();
   for(const [i,net] of nets.entries()){
     const complete=net.every(p=>pins.has(p)&&root(p)===root(net[0]));
-    const row=element('div',(complete?'✓ ':'')+net.join(' ↔ '),'net');
+    const load=net.find(p=>isLoad(p.split('.')[0]));
+    const instruction=load?'Fit load '+load[1]+' on '+net.find(p=>p!==load):net.join(' ↔ ');
+    const row=element('div',(complete?'✓ ':'')+instruction,'net');
     if(complete)row.style.color='#007257';
     $('reference').append(row);
     if(!complete&&!open)open=net.find(p=>root(p)!==root(net[0]))||net[0];
@@ -282,6 +319,7 @@ function checkPatch(){
   }
   if(missing)return 'Place '+cardById(missing.split('.')[0])?.label+' from the library.';
   if(problem)return problem;
+  if(current.id==='2'&&values.load==='Open')return 'Drag each matched load onto a free port. Wire the source and one meter.';
   if(activeBench.wires.some(w=>w.slice(0,2).some(p=>!p.startsWith('@')&&!expected.has(p))))return 'Check unused terminals and remove stray leads.';
   if(!activeBench.wires.length)return 'Select two terminals to connect them. Open Wiring guide for the pin list.';
   return open?'Open connection at '+open+'. Check the wiring guide.':'';
@@ -380,6 +418,11 @@ function refresh(){
     const cell=element('div',undefined,'reading');cell.append(element('small',m.label),element('strong',m.value));return cell;
   })));
   $('media').textContent=mediumLabel();
+  $('cuts').hidden=current.id!=='6';
+  if(current.id==='6'){
+    $('cutE').setAttribute('aria-pressed',values.txRoll===0&&values.rxRoll===0);
+    $('cutH').setAttribute('aria-pressed',values.txRoll===90&&values.rxRoll===90);
+  }
   if(subject==='DEC')for(const b of stage.querySelectorAll('.pinLed')){
     const id=b.dataset.signal,input=b.dataset.io==='TRAINER';
     const bit=input?(activeBench.bits[id]||0):last?.plot.levels[activeBench.config.outputs.indexOf(id)];
@@ -395,7 +438,7 @@ function mediumLabel(){
   if(subject==='C1')return 'Signal flow';
   if(current.id==='1'||current.id==='2')return 'Air-filled waveguide';
   if(current.id==='5')return 'Plastic optical fibre';
-  if(current.id==='6')return values.medium+' · '+values.plane;
+  if(current.id==='6')return values.medium+' · '+values.plane+(values.txRoll!==values.rxRoll?' · Roll mismatch':'');
   if(['3','4a','4b'].includes(current.id))return 'Microstrip';
   return 'Free space';
 }
@@ -412,6 +455,13 @@ function syncField(name){
   $('val-'+name).value=values[name];
   $('dial-'+name).style.setProperty('--deg',(-140+280*(values[name]-spec.min)/(spec.max-spec.min))+'deg');
 }
+function setPlane(degrees){
+  values.txRoll=values.rxRoll=degrees;
+  syncField('txRoll');syncField('rxRoll');refresh();
+  notify('TX and RX roll · '+degrees+'°');
+}
+$('cutE').onclick=()=>setPlane(0);
+$('cutH').onclick=()=>setPlane(90);
 function changeField(name,value){
   const spec=settings[name];
   if(!spec.options){
@@ -421,13 +471,16 @@ function changeField(name,value){
   }
   values[name]=value;syncField(name);
   if(name==='distance'&&current.id==='6'){
+    const tx=activeBench.positions.get('TX'),rx=activeBench.positions.get('RX');
+    const yaw=standYaw(),x=tx&&rx?(tx.x+rx.x)/2:0,z=tx&&rx?(tx.z+rx.z)/2:-.45;
     for(const [id,sign] of [['TX',-1],['RX',1]]){
       const p=activeBench.positions.get(id);
-      if(p)activeBench.positions.set(id,{...p,x:sign*2*value});
+      if(p)activeBench.positions.set(id,{...p,x:x+sign*2*value*Math.cos(yaw),z:z-sign*2*value*Math.sin(yaw)});
     }
   }
+  if(name==='pos'&&current.id==='1')updateProbe();
   if(name==='medium')$('field-attenuation').closest('.field').hidden=value==='Free space';
-  if(['length','elements','spacing','kind','rxRoll','txRoll','angle','distance','pos','r','w','slot','gap','slotWidth','trim','feed','target','er','h'].includes(name))rebuild();
+  if(['length','elements','spacing','kind','distance','r','w','slot','gap','slotWidth','trim','feed','target','er','h'].includes(name)||name==='angle'&&current.id!=='6')rebuild();
   $('feedback').textContent='';refresh();
 }
 function renderField(name,spec){
@@ -546,6 +599,7 @@ function thumbnail(card){
     const kind=kindFor(card);
     let size=kind==='discrete'?1.17:card.id==='TEE'?3.12:card.id==='PAD'?1.52:kind==='block'?1.82:2.65;
     if(['PATCH','DEV'].includes(card.id))size=3.1;
+    if(isLoad(card.id)){size=1.65;g.rotation.y=2.8;}
     if(kind==='stand')size=2.34;
     if(card.id==='SRC')size=3;
     cam.zoom=1/size;
@@ -579,11 +633,11 @@ function buildLibrary(){
     const section=element('div');section.append(element('div',title,'libgroup'));
     for(const card of cards){
       const b=element('button',undefined,'libitem'),text=element('span',card.label);
-      text.append(element('small',card.id+' · '+card.terminals.length+' pin'+(card.terminals.length===1?'':'s')));
+      text.append(element('small',isLoad(card.id)?'WR90 · Snap to port':card.id+' · '+card.terminals.length+' pin'+(card.terminals.length===1?'':'s')));
       b.dataset.part=card.id;b.append(thumbnail(card),text);b.draggable=true;
-      b.ondragstart=e=>e.dataTransfer.setData('text/plain',card.id);
+      b.ondragstart=e=>{draggedCard=card.id;e.dataTransfer.setData('text/plain',card.id);};
       b.onclick=()=>{
-        if(activeBench.positions.has(card.id)){selectPart(card.id);notify(card.label+' is on the bench. Drag its body to move it.');return;}
+        if(activeBench.positions.has(card.id)){selectPart(card.id);locatePart(card.id);notify(isLoad(card.id)?'Drop this load on a free Magic Tee flange.':card.label+' is on the bench. Drag its body to move it.');return;}
         const pos=defaultLocation(card,activeBench.config.cards.indexOf(card));
         movePart(card.id,pos.x,pos.z,pos.rot);
       };
@@ -622,10 +676,11 @@ function setActivity(next,part=0,reset=false){
   if(!renderer)$('boardName').textContent+=' · Canvas';
   $('aim').textContent=current.aim;$('note').textContent=current.note;
   const steps=active().steps.slice();
-  if(current.id==='6')steps.splice(0,1,'Use matching antennas. Set AM at 1 kHz. Drag the stands along the bench to adjust their separation. Drag the receiving antenna head vertically to rotate it.','Turn both roll knobs to 0° for E plane or 90° for H plane. A mismatch reduces received power.');
+  if(current.id==='6')steps.splice(0,1,'Use matching antennas. Set AM at 1 kHz. Drag the stands to adjust separation. Drag the receiving antenna head vertically to rotate it.','Use E plane (both rolls 0°) or H plane (both 90°) above the bench. The solid trace follows the RX cut. Adjust the rolls separately to explore polarization loss.');
+  if(current.id==='1')steps.splice(1,0,'Drag the orange carriage along its rail. Hold Shift for fine travel or use the probe control for an exact position.');
   if(rfLab())steps.push('Connect either MTR.IN or VS.IN to the detector port. Adjust VSWR meter gain and range on the reference path.');
   if(['3','4a','4b'].includes(current.id))steps.unshift('For reference, patch RF.OUT to PAD.IN and PAD.OUT directly to the meter. Keep the first lead and move the second to the device input. Patch its output to the same meter.');
-  if(current.id==='2')steps.push('Terminate the two remaining arms with TERM.A and TERM.B. Move the actual leads to change port assignments.');
+  if(current.id==='2')steps.splice(1,0,'Drag each matched load onto a free flange until the port lights up. Release to attach. Drag a load away to remove it. Connect only the source and meter with coaxial leads.');
   $('steps').replaceChildren(...steps.map(s=>element('li',s)));
   $('search').value='';$('feedback').textContent='';$('cable').value='Auto';$('hint').textContent='';
   $('settings').scrollTop=0;$('guide').scrollTop=0;
