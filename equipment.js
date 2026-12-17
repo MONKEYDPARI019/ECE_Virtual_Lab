@@ -105,6 +105,7 @@ function instrument(g,card){
   for(let i=0;i<3;i++)box(g,.72+i*.34,.54,1.22,.25,.146,.109,i===0?0x1b72b5:steel,.025);
   const led=cylinder(g,1.56,1.53,1.205,.065,.06,black,'z');
   card.terminals.forEach(([pin],i)=>jack(g,pin,-1.34+i*.67,.422,1.23,pin==='GND'?black:pin==='+'?0xeb4039:gold));
+  let screenKey;
   g.userData.read=()=>{
     const on=values.power==='On';
     led.material=solid(on?0x39d977:0x6b7786);
@@ -113,6 +114,9 @@ function instrument(g,card){
       dial.rotation.z=(.5-(values[tuner]-spec.min)/(spec.max-spec.min))*4.1;
     }
     const reading=deviceReading(id);
+    const key=on+'|'+reading+'|'+(vswr&&otherEnd('VS.IN')?meterFraction():0);
+    if(!scope&&screenKey===key)return;
+    screenKey=key;
     update((ctx,w,h)=>{
       ctx.fillStyle=vswr?'#fffae7':'#0a2129';ctx.fillRect(0,0,w,h);
       if(vswr){
@@ -161,9 +165,32 @@ function teeModel(g){
     }
     const p=vec(0,0,l+.26).applyQuaternion(arm.quaternion).add(arm.position);
     mark(g,''+n,...p.toArray(),['','1','2','3 · H','4 · E'][n],n===1?-20:n===2?20:0,n===4?-23:n===3?22:4);
+    g.userData.ports.get(String(n)).orientation=arm.quaternion.clone();
   }
   for(let x of [-1.05,1.05])decal(g,x,1.39,0,.8,.25,printText(x<0?'P1':'P2','#ffffff'),true);
   for(let x of [-1.34,1.34])box(g,x,.33,0,.25,.65,.7,navy,.035);
+}
+// Origin of IN is the mating face. The body extends along local +Z.
+function waveguideLoad(g,id){
+  const navy=0x164575,flange=0x247ac9;
+  box(g,0,.73,-.78,1.63,1.46,.23,flange,.05);
+  box(g,0,.73,-.912,1.53,1.36,.045,steel,.025);
+  box(g,0,.73,-.939,1.04,.71,.017,gold);
+  box(g,0,.73,-.952,.92,.56,.015,black);
+  for(const x of [-.61,.61])for(const y of [.24,1.22]){
+    cylinder(g,x,y,-.94,.094,.035,black,'z');
+    cylinder(g,x,y,-.625,.104,.095,steel,'z',6);
+    cylinder(g,x,y,-.57,.044,.022,black,'z',6);
+  }
+  box(g,0,.73,.14,1.18,.96,1.69,navy,.055);
+  for(let i=0;i<7;i++)box(g,0,.73,-.45+i*.21,1.28,1.06,.073,flange,.02);
+  box(g,0,.73,.987,1.24,1,.12,navy,.035);
+  box(g,0,1.263,.12,.98,.036,.58,ivory,.012);
+  decal(g,0,1.284,.12,.89,.29,(ctx,w,h)=>{
+    ctx.translate(w,h);ctx.rotate(Math.PI);printText('WR90 · '+id[1])(ctx,w,h);
+  },true);
+  decal(g,0,.72,1.05,.9,.27,printText('LOAD '+id[1],'#fff'));
+  mark(g,'IN',0,.73,-.96);
 }
 function boardModel(g,card){
   const ring=card.label.includes('Ring'),patch=card.id==='PATCH',divider=card.label.includes('divider');
@@ -231,9 +258,12 @@ function stand(g,card){
   cylinder(g,0,2.45,0,.52,.095,black);
   for(let i=0;i<36;i++)box(g,.445*Math.sin(i*rad*10),2.504,.445*Math.cos(i*rad*10),.022,.012,.075,ivory).rotation.y=i*rad*10;
   const turn=group(g,0,2.99,0);
-  turn.rotation.y=tx?0:-values.angle*rad;
   const antenna=group(turn);
-  antenna.rotation.x=(tx?values.txRoll:values.rxRoll)*rad;
+  g.userData.read=()=>{
+    turn.rotation.y=tx?0:-values.angle*rad;
+    antenna.rotation.x=(tx?values.txRoll:values.rxRoll)*rad;
+  };
+  g.userData.read();
   box(antenna,0,0,0,.42,.35,.45,black,.05);
   const yagi=values.kind==='Printed Yagi';
   box(antenna,0,0,0,yagi?2.13:.76,.084,1.85,pcb,.04);
@@ -254,9 +284,33 @@ function arrayModel(g){
   }
   jack(g,'OUT',0,.17,.49);
 }
+const railX=cm=>(cm-5)*.17;
+function slidingProbe(g){
+  box(g,0,.95,0,1.96,.06,.19,black);
+  for(const z of [-.24,.24])cylinder(g,0,1.01,z,.045,1.96,steel,'x');
+  decal(g,0,.939,.366,1.75,.13,(ctx,w,h)=>{
+    ctx.fillStyle='#eff4fc';ctx.fillRect(0,0,w,h);ctx.fillStyle='#243143';
+    for(let i=0;i<=50;i++)ctx.fillRect(8+i*(w-16)/50,0,i%5?3:5,h*(i%5?.39:.9));
+  },true);
+  const slider=group(g);
+  box(slider,0,1.1,0,.44,.21,.68,0xff982a,.033);
+  box(slider,0,1.21,.24,.04,.02,.24,black);
+  cylinder(slider,0,1.42,0,.135,.47,steel);
+  cylinder(slider,0,1.57,0,.205,.28,black);
+  for(let i=0;i<3;i++)cylinder(slider,0,1.48+i*.077,0,.214,.021,0x74879e);
+  cylinder(slider,0,1.84,0,.12,.28,gold);
+  mark(g,'PROBE',0,1.99,0,'PROBE',0,-18);
+  const knob={name:'pos',point:vec(0,1.29,0),radius:.38};
+  g.userData.knob=knob;
+  g.userData.slide=cm=>{
+    slider.position.x=knob.point.x=g.userData.ports.get('PROBE').local.x=railX(cm);
+  };
+  g.userData.slide(values.pos);
+}
 function benchModule(g,card){
   const id=card.id;
   if(id==='SRC')arrayModel(g);
+  else if(id==='LA'||id==='LB')waveguideLoad(g,id);
   else if(id==='TERM'){
     for(let i=0;i<2;i++){
       const x=(i-.5)*1.6;
@@ -280,8 +334,9 @@ function benchModule(g,card){
   }else if(['ISO','LINE','FREQ','ATT','LOAD'].includes(id)){
     box(g,0,.59,0,2.4,.68,.87,blue,.04);
     for(const s of [-1,1])box(g,1.07*s,.61,0,.22,1.22,1.38,blue,.045);
-    if(['ATT','LINE','FREQ'].includes(id)){
-      const x=id==='LINE'?(values.pos-5)*.17:0;
+    if(id==='LINE')slidingProbe(g);
+    if(['ATT','FREQ'].includes(id)){
+      const x=0;
       cylinder(g,x,1.38,0,.22,1.2,steel);cylinder(g,x,1.88,0,.292,.41,black);
       for(let i=0;i<9;i++)cylinder(g,x,1.03+i*.066,0,.23,.014,black);
       g.userData.knob={name:tuningFor(id),point:vec(x,1.8,0),radius:.35};
@@ -289,9 +344,8 @@ function benchModule(g,card){
       box(pointer,0,0,-.15,.036,.03,.24,ivory);
       g.userData.read=()=>{pointer.rotation.y=values[tuningFor(id)]*1.5;};
     }
-    mark(g,'IN',-1.25,.6,0);
-    if(id!=='LOAD')mark(g,'OUT',1.25,.6,0);
-    if(id==='LINE')mark(g,'PROBE',(values.pos-5)*.17,2.12,0,'PROBE',0,-17);
+    mark(g,'IN',-1.13,.6,0,'IN',0,18);
+    if(id!=='LOAD')mark(g,'OUT',1.13,.6,0,'OUT',0,-18);
   }else instrument(g,card);
 }
 function chip(g,card,step=.56){
