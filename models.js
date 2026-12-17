@@ -128,7 +128,15 @@ function antenna(v) {
   const mediumLoss = v.medium==='Free space'?0:v.medium==='Absorbing medium'?v.attenuation*v.distance:0;
   const rx=v.tx-3+2*gain-fspl+db(sample)+mismatch-mediumLoss;
   const far=2*(v.aperture/100)**2/(C/(v.f*1e9));
-  return result(polar([line('E plane',e),line('H plane',h,1)],v.angle),[metric('Received power',fixed(rx)+' dBm'),metric('E-plane HPBW',fixed(eBW,1)+'°'),metric('H-plane HPBW',fixed(hBW,1)+'°'),metric('Approx. directivity',fixed(directivity)+' dBi'),metric('Far-field limit',fixed(far)+' m'),metric('Aligned gain',fixed(gain)+' dBi'),metric('Path loss',dB(fspl+mediumLoss)),metric('Polarization loss',dB(-mismatch))],
+  const traces=[line('E plane',e),line('H plane',h,1)];
+  if(v.rxRoll===90)traces.reverse();
+  else if(v.rxRoll!==0){
+    const weight=Math.sin(v.rxRoll*rad)**2;
+    traces.unshift(line(v.plane,e.map(([a,p],i)=>[a,p*(1-weight)+h[i][1]*weight]),2));
+  }
+  traces[0].name+=' · active';
+  const plot={...polar(traces,v.angle),name:'Radiation pattern · '+v.plane,highlight:sample};
+  return result(plot,[metric('Received power',fixed(rx)+' dBm'),metric('E-plane HPBW',fixed(eBW,1)+'°'),metric('H-plane HPBW',fixed(hBW,1)+'°'),metric('Approx. directivity',fixed(directivity)+' dBi'),metric('Far-field limit',fixed(far)+' m'),metric('Aligned gain',fixed(gain)+' dBi'),metric('Path loss',dB(fspl+mediumLoss)),metric('Polarization loss',dB(-mismatch))],
     {'Medium':v.medium,'Loss (dB/m)':v.medium==='Free space'?0:v.attenuation,'RF level (dBm)':v.tx,'TX roll':v.txRoll,'RX roll':v.rxRoll,'Antenna':v.kind,'Plane':v.plane,'Angle (°)':v.angle,'Spacing (m)':v.distance,'Frequency (GHz)':v.f,'Received (dBm)':fixed(rx),'E HPBW (°)':fixed(eBW,1),'H HPBW (°)':fixed(hBW,1),'Gain (dBi)':fixed(gain)});
 }
 function wave(v) {
@@ -279,8 +287,13 @@ function draw(plot,error) {
     for(let a=0;a<360;a+=45)path([[x,y],pt(a,1)],'#cbd9e6',1);
     label('0°',x,14,'center');label('±180°',x,h-7,'center');
     label('−90°',x-r-5,y+4,'right');label('90°',x+r+5,y+4);
-    [...plot.series].reverse().forEach(s=>path(s.points.map(([a,p])=>pt(a,Math.max(0,(db(p)+40)/40))),colors[s.color],2,s.color?[5,4]:[]));
+    const active=Number.isFinite(plot.highlight)?plot.series[0]:null;
+    [...plot.series].reverse().forEach(s=>path(s.points.map(([a,p])=>pt(a,Math.max(0,(db(p)+40)/40))),colors[s.color],s===active?3:1.9,(active?s!==active:s.color)?[5,4]:[]));
     if(Number.isFinite(plot.angle))path([[x,y],pt(plot.angle,1)],'#f5ad78',1,[4,4]);
+    if(active){
+      ctx.beginPath();ctx.arc(...pt(plot.angle,Math.max(0,(db(plot.highlight)+40)/40)),4.5,0,TAU);
+      ctx.fillStyle=colors[active.color];ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=1.5;ctx.stroke();
+    }
     return;
   }
   if(plot.bars){
@@ -922,10 +935,12 @@ function commPatch(id,variant){
       terminalPart('KLY','Klystron','RF'),terminalPart('ISO','Isolator','IN OUT'),terminalPart('ATT','Variable attenuator','IN OUT'),
       terminalPart('FREQ','Frequency meter','IN OUT'),terminalPart('LINE','Slotted line','IN OUT PROBE'),terminalPart('LOAD','Termination','IN'),scopeRF
     ],'KLY.RF ISO.IN;ISO.OUT ATT.IN;ATT.OUT FREQ.IN;FREQ.OUT LINE.IN;LINE.OUT LOAD.IN;LINE.PROBE MTR.IN');
-    case '2':return coaxBench([rfSource,terminalPart('TEE','Magic Tee','1 2 3 4'),scopeRF,loadsBox],()=>{
+    case '2':return coaxBench([rfSource,terminalPart('TEE','Magic Tee','1 2 3 4'),scopeRF,
+      terminalPart('LA','Matched load A','IN'),terminalPart('LB','Matched load B','IN')],()=>{
       const a=values.input[0],b=values.det[0];
       const unused=['1','2','3','4'].filter(x=>x!==a&&x!==b);
-      return 'RF.OUT TEE.'+a+';TEE.'+b+' MTR.IN;TEE.'+unused[0]+' TERM.A;TEE.'+unused[1]+' TERM.B';
+      if(activeBench.positions.get('LA')?.dock==='TEE.'+unused[1]||activeBench.positions.get('LB')?.dock==='TEE.'+unused[0])unused.reverse();
+      return 'RF.OUT TEE.'+a+';TEE.'+b+' MTR.IN;TEE.'+unused[0]+' LA.IN;TEE.'+unused[1]+' LB.IN';
     });
     case '3':return coaxBench([rfSource,pad,terminalPart('DEV','Directional coupler','1 2 3 4'),scopeRF,loadsBox],()=>{
       if(values.path==='Direct reference')return 'RF.OUT PAD.IN;PAD.OUT MTR.IN';
