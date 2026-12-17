@@ -57,6 +57,18 @@ h2 .ico{color:var(--blue)}
 .topbar .tools{gap:4px}
 .divider{height:19px;border-left:1px solid var(--edge);margin:0 5px}
 #stage{position:relative;overflow:hidden;flex:1;touch-action:none;isolation:isolate;background:radial-gradient(circle,#ccd6e4 .8px,transparent 1px) center/19px 19px,#f0f4f9;user-select:none}
+#cuts{display:flex;gap:3px;border:1px solid #d5e0ed;background:#f2f6fb;border-radius:8px;padding:3px}
+#cuts button{padding:5px 11px}
+#cuts [aria-pressed=true]{background:#1764bd;color:white}
+#cutH[aria-pressed=true]{background:#097e86}
+.center{container-type:inline-size}
+@container(max-width:465px){
+  .center .topbar:has(#cuts:not([hidden])) #boardName{display:none}
+  #cuts button{padding:5px 7px}
+}
+.pin.target{background:#078a65;box-shadow:0 0 0 7px #23ba8550}
+.pin.snap{background:#078a65;box-shadow:0 0 0 6px #fff,0 0 0 10px #0aa477}
+.partlabel.docked{color:#00684f;border-color:#63baa3;background:#edfdf7}
 #scene,#markers{position:absolute;width:100%;height:100%;inset:0;display:block}
 #markers{pointer-events:none}
 .pin,.partlabel,.pintext,.pinLed{position:absolute;transform:translate(-50%,-50%);pointer-events:auto}
