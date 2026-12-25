@@ -260,7 +260,8 @@ function stand(g,card){
   const turn=group(g,0,2.99,0);
   const antenna=group(turn);
   g.userData.read=()=>{
-    turn.rotation.y=tx?0:-values.angle*rad;
+    turn.rotation.y=-(tx?values.txYaw:values.angle)*rad;
+    turn.rotation.z=dir*(tx?values.txPitch:values.rxPitch)*rad;
     antenna.rotation.x=(tx?values.txRoll:values.rxRoll)*rad;
   };
   g.userData.read();
