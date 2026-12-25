@@ -196,3 +196,31 @@ header{height:auto;flex-wrap:wrap;padding:12px}#subjects button{padding:6px 10px
 #parts .libitem{flex:0 0 102px}
 #library .search input{padding-left:0}
 }
+
+/* Local component controls and the experiment-specific conditions panel */
+#rotation{position:absolute;left:12px;bottom:61px;width:min(267px,calc(100% - 24px));padding:12px;z-index:9;background:#fff;border:1px solid #cad6e6;box-shadow:0 8px 32px #18243820;border-radius:12px;display:grid;gap:10px;font-size:12px;max-height:calc(100% - 75px);overflow:auto;touch-action:pan-y}
+#rotation canvas{width:100%;background:#f1f5fa;border-radius:6px}
+.axisTitle{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.axisTitle button,#rotation button{padding:4px 7px;font-size:11px;color:#225bdc}
+.axisTitle small{color:var(--sub);font-size:11px}
+.axis{display:grid;align-items:center;grid-template-columns:32px 1fr 48px 5px;gap:4px;font-weight:600}
+.axis input{min-width:0;width:100%;margin:0;accent-color:#215bd8;touch-action:none}
+.axis input[type=number]{border-radius:5px;border:1px solid var(--edge);padding:4px;font:12px var(--mono);appearance:textfield;text-align:right}
+.axis input::-webkit-inner-spin-button{appearance:none}
+#focus button[aria-label$="in 3D"]{background:#e5eeff;color:#154fc1;font-weight:700}
+#conditions{font-size:13px;line-height:1.5}
+#conditions p{margin:5px 0 16px;color:#455a72}
+#conditions .field{margin:13px 0}
+#conditions>button{width:100%;padding:8px;font-size:12px}
+.conditionStatus{padding:9px 10px;margin:14px 0 10px;border-radius:7px;color:#05685b;background:#eaf8f3;font:12px/1.4 var(--mono)}
+.conditionStatus.warn{color:#964500;background:#fff3e0}
+#panel .switch{padding:0 4px;gap:1px}
+#panel .switch button{font-size:12px;padding:0 2px;flex:1 1 auto;letter-spacing:-.2px}
+@media(max-width:1160px){#panel .switch button{font-size:11px}}
+@media(max-width:680px){#rotation{bottom:107px;max-height:calc(100% - 120px)}}
+#rotation.rightSide{left:auto;right:12px}
+@media(max-width:680px){
+ #rotation{bottom:5px;gap:4px;padding:6px 10px;max-height:calc(100% - 10px)}
+ #rotation.above{bottom:auto;top:5px}
+ #rotation:not([hidden])~:is(#focus,#view){display:none}
+}
