@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#ffffff">
 <title>ECE Virtual Lab</title>
-<link rel="stylesheet" href="lab.css?v=20261217b">
+<link rel="stylesheet" href="lab.css?v=20261225a">
 </head>
 <body>
 <header>
@@ -27,7 +27,7 @@
       <h2 data-icon="grid">Component library</h2>
       <label class="search" data-icon="search"><input id="search" type="search" placeholder="Search components" aria-label="Search components"></label>
       <div id="parts"></div>
-      <div class="libfoot">Drag onto the bench or click to place.</div>
+      <div class="libfoot">Select a part on the bench for 3D rotation.</div>
     </aside>
     <section class="center">
       <div class="topbar"><h2 id="boardName">Workbench</h2>
@@ -46,6 +46,7 @@
         <canvas id="scene" aria-label="3D lab bench"></canvas><div id="markers"></div>
         <div id="mode"><button data-mode="move" title="Move components" data-icon="pointer" aria-label="Move components"></button><button data-mode="orbit" title="Orbit view" data-icon="orbit" aria-label="Orbit view"></button><button data-mode="pan" title="Pan view" data-icon="hand" aria-label="Pan view"></button></div>
         <div id="media"></div>
+        <div id="rotation" hidden></div>
         <div id="focus" hidden></div>
         <div id="view"><button data-icon="minus" id="out" aria-label="Zoom out"></button><button id="fit" title="Fit view">100%</button><button data-icon="plus" id="in" aria-label="Zoom in"></button><button data-icon="cube" id="top" title="Top / perspective view" aria-label="Top or angled view"></button></div>
         <div id="hint" role="status"></div>
@@ -54,11 +55,12 @@
       <div class="status"><i></i><span id="state"></span></div>
     </section>
     <aside id="panel">
-      <div class="switch"><button data-panel="settings">Controls</button><button data-panel="guide">Wiring guide</button></div>
+      <div class="switch"><button data-panel="settings">Controls</button><button data-panel="conditions">Conditions</button><button data-panel="guide">Wiring guide</button></div>
       <div class="scroll" id="settings">
         <div id="meter"></div>
         <div id="controls"></div>
       </div>
+      <div class="scroll" id="conditions" hidden></div>
       <div class="scroll" id="guide" hidden><p id="aim"></p><ol id="steps"></ol><h3>Terminal reference</h3><div id="reference"></div><p id="note"></p></div>
       <button class="primary" id="record" data-icon="plus">Record reading</button>
       <span id="feedback" role="status"></span>
@@ -71,9 +73,11 @@
 </main>
 <dialog id="popup"><div class="topbar"><h2 id="popupTitle"></h2><button id="close" data-icon="close" aria-label="Close"></button></div><div id="inside"></div></dialog>
 <script src="three.min.js"></script>
-<script src="models.js?v=20261217b"></script>
-<script src="comm1.js"></script>
-<script src="equipment.js?v=20261217b"></script>
-<script src="workbench.js?v=20261217b"></script>
-<script src="lab.js?v=20261217b"></script>
+<script src="models.js?v=20261225a"></script>
+<script src="comm1.js?v=20261225a"></script>
+<script src="equipment.js?v=20261225a"></script>
+<script src="workbench.js?v=20261225a"></script>
+<script src="orientation.js?v=20261225a"></script>
+<script src="conditions.js?v=20261225a"></script>
+<script src="lab.js?v=20261225a"></script>
 </body></html>
