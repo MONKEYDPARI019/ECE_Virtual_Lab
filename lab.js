@@ -69,7 +69,7 @@ function setupFields(){
   if(current.id!=='1'&&rfLab())delete fields.load;
   if(current.id==='6'){
     delete fields.plane;
-    Object.assign(fields,{txRoll:range('TX roll',0,90,5,0,'°'),rxRoll:range('RX roll',0,90,5,0,'°'),
+    Object.assign(fields,{txRoll:range('TX roll',-180,180,1,0,'°'),rxRoll:range('RX roll',-180,180,1,0,'°'),txYaw:range('TX yaw',-180,180,1,0,'°'),txPitch:range('TX pitch',-90,90,1,0,'°'),rxPitch:range('RX pitch',-90,90,1,0,'°'),
       medium:pick('Propagation medium',['Free space','Absorbing medium']),attenuation:range('Medium attenuation',0,12,.1,2,'dB/m')});
   }
   if(rfLab()){
@@ -77,7 +77,10 @@ function setupFields(){
     fields.gain=range('VSWR meter gain',-30,40,.5,0,'dB');
     fields.spanDB=range('Meter range',10,80,10,40,'dB');
   }
-  return fields;
+  if(current.id==='A5'||current.id==='A6')fields.frequency.max=current.id==='A5'?3000000:1000000;
+  if(['4a','4b'].includes(current.id)){fields.gain.min=-50;fields.spanDB.value=80;}
+  profile=conditionsFor(fields);
+  return Object.assign(fields,profile.controls);
 }
 function makeBench(){
   const config=buildConfig(),v={power:'Off',...Object.fromEntries(Object.entries({...current.setup,...active().controls,...settings}).map(([n,s])=>[n,s.value]))};
@@ -123,7 +126,7 @@ function layOut(empty=false){
 }
 function remember(){
   const b=activeBench;
-  b.history.push({positions:new Map(b.positions),wires:b.wires.slice(),distance:values.distance});
+  b.history.push({positions:new Map(b.positions),wires:b.wires.slice(),distance:values.distance,head:current.id==='6'?Object.fromEntries([...headFields('TX'),...headFields('RX')].map(k=>[k,values[k]])):null});
   if(b.history.length>100)b.history.shift();
 }
 function dockLoad(id,port){
@@ -149,7 +152,7 @@ function releaseLoad(id){
 function movePart(id,x,z,rotation){
   const card=cardById(id),kind=kindFor(card);
   if(kind==='fixed')return;
-  const old=activeBench.positions.get(id),pos={x,z,rot:rotation??old?.rot??0};
+  const old=activeBench.positions.get(id),pos={x,z,rot:rotation??old?.rot??0,pitch:old?.pitch||0,roll:old?.roll||0};
   if(subject!=='COM'){pos.x=clamp(x,6.65);pos.z=clamp(z,4.35);}
   else constrainToView(id,pos);
   if(kind==='chip'){
@@ -204,6 +207,7 @@ function changed(){
 $('undo').onclick=()=>{
   const item=activeBench.history.pop();if(!item)return;
   activeBench.positions=item.positions;activeBench.wires=item.wires;
+  if(item.head)for(const [k,v] of Object.entries(item.head)){values[k]=v;syncField(k);}
   if(item.distance!==undefined){values.distance=item.distance;syncField('distance');}
   changed();
 };
@@ -325,6 +329,9 @@ function checkPatch(){
   return open?'Open connection at '+open+'. Check the wiring guide.':'';
 }
 function deviceReading(id){
+  if(id==='PSU'&&values.rail)return (current.id==='A12'?'±':'')+values.rail+' V';
+  if(id==='PSU'&&values.bias!==undefined)return values.bias+' V';
+  if(id==='DC'&&values.vcc)return values.vcc+' V';
   if(id==='RF')return current.id==='2'?values.pin+' dBm':fixed(values.f)+' GHz';
   if(id==='KLY')return fixed(values.f)+' GHz';
   if(id==='MTR'||id==='VS')return otherEnd(id+'.IN')?meterText||'— —':'— —';
@@ -345,6 +352,12 @@ function meterFraction(){
   return Math.max(0,Math.min(1,1+meterValue/(values.spanDB||60)));
 }
 function evaluate(){
+  const output=runExperiment();
+  recordConditions(output.data);
+  if(values.power==='On'&&conditionFault(values))output.error=conditionFault(values);
+  return output;
+}
+function runExperiment(){
   const ex=active(),v=values,config=activeBench.config;
   let error=checkPatch();
   const on=v.power==='On';
@@ -356,10 +369,20 @@ function evaluate(){
   }
   if(!error&&!on)error='Connections complete. Switch on the power.';
   if(current.id==='6'){
-    v.plane=v.rxRoll===90?'H plane':v.rxRoll===0?'E plane':v.rxRoll+'° cut';
+    v.plane=Math.abs(v.rxRoll)===90?'H plane':v.rxRoll%180===0?'E plane':v.rxRoll+'° cut';
   }
   if(subject==='COM'&&!error)error=current.check?.(v)||'';
-  const data=ex.calc?ex.calc(v):current.run(v,variant);
+  const actual={...v};
+  if(subject==='AEC'&&v.capError!==undefined)for(const k of ['c','c1','c2'])if(k in v)actual[k]*=1+v.capError/100;
+  if(v.junction!==undefined)actual.vf=.7-.002*(v.junction-25);
+  const data=ex.calc?ex.calc(actual):current.run(actual,variant);
+  if(actual.vf!==undefined)data.readings.push(metric('Silicon knee',fixed(actual.vf,3)+' V'));
+  if(subject==='AEC'&&v.capError!==undefined)for(const k of ['c','c1','c2'])if(k in v)data.readings.push(metric('Actual '+k.toUpperCase(),fixed(actual[k],3)+' '+settings[k].unit));
+  if(['8','9'].includes(current.id)){
+    const mm=C/(v.carrierMHz*1000)*(current.id==='8'?parseFloat(v.length):v.spacing);
+    const label=current.id==='8'?'Dipole length (mm)':'Element spacing (mm)';
+    data.readings.push(metric(label,fixed(mm)));data.row[label]=fixed(mm);
+  }
   if(!error&&current.id==='6'){
     const far=2*(v.aperture/100)**2/(C/(v.f*1e9));
     if(v.distance<far)error='Move the antennas at least '+(Math.ceil(far*10)/10).toFixed(1)+' m apart for a far-field measurement.';
@@ -372,7 +395,7 @@ function evaluate(){
     else if(current.id==='6')power=Number(data.row['Received (dBm)']);
     else{
       const loss=current.id==='4a'?-45-Number(data.row['Meter (dB)']):Number(data.row['Loss (dB)']);
-      power=v.level-3-loss;
+      power=v.level-3-loss-v.leadLoss;
       data.row['RF level (dBm)']=v.level;
       data.readings=data.readings.filter(m=>!['Reference','Meter'].includes(m.label));
       delete data.row['Meter (dB)'];delete data.row['Reference (dB)'];
@@ -418,8 +441,14 @@ function refresh(){
     const cell=element('div',undefined,'reading');cell.append(element('small',m.label),element('strong',m.value));return cell;
   })));
   $('media').textContent=mediumLabel();
+  const report=$('conditions').querySelector('.conditionStatus');
+  if(report){
+    report.textContent=conditionFault(values)||(error&&values.power==='On'?error:last?data.readings[0].label+' · '+meterText:mediumLabel());
+    report.classList.toggle('warn',Boolean(conditionFault(values)||error&&values.power==='On'));
+  }
   $('cuts').hidden=current.id!=='6';
   if(current.id==='6'){
+    orientation?.sync();
     $('cutE').setAttribute('aria-pressed',values.txRoll===0&&values.rxRoll===0);
     $('cutH').setAttribute('aria-pressed',values.txRoll===90&&values.rxRoll===90);
   }
@@ -433,11 +462,13 @@ function refresh(){
   render();
 }
 function mediumLabel(){
-  if(subject==='DEC')return '5 V TTL';
-  if(isBread())return 'Solderless board';
+  if(subject==='DEC')return values.vcc+' V TTL';
+  if(isBread())return values.junction!==undefined?'Silicon · '+values.junction+' °C':values.rail!==undefined?'Breadboard · '+(current.id==='A12'?'±':'')+values.rail+' V':values.vcc!==undefined?'Breadboard · '+values.vcc+' V':'Solderless board';
   if(subject==='C1')return 'Signal flow';
   if(current.id==='1'||current.id==='2')return 'Air-filled waveguide';
-  if(current.id==='5')return 'Plastic optical fibre';
+  if(current.id==='5')return variant===2?'Fibre · 660 nm':'Fibre · 950 nm';
+  if(current.id==='7'&&values.waveEr!==1)return 'Dielectric · εr '+values.waveEr;
+  if(['10','11','12'].includes(current.id))return 'Air · substrate εr '+values.er;
   if(current.id==='6')return values.medium+' · '+values.plane+(values.txRoll!==values.rxRoll?' · Roll mismatch':'');
   if(['3','4a','4b'].includes(current.id))return 'Microstrip';
   return 'Free space';
@@ -456,7 +487,7 @@ function syncField(name){
   $('dial-'+name).style.setProperty('--deg',(-140+280*(values[name]-spec.min)/(spec.max-spec.min))+'deg');
 }
 function setPlane(degrees){
-  values.txRoll=values.rxRoll=degrees;
+  remember();values.txRoll=values.rxRoll=degrees;
   syncField('txRoll');syncField('rxRoll');refresh();
   notify('TX and RX roll · '+degrees+'°');
 }
@@ -483,7 +514,7 @@ function changeField(name,value){
   if(['length','elements','spacing','kind','distance','r','w','slot','gap','slotWidth','trim','feed','target','er','h'].includes(name)||name==='angle'&&current.id!=='6')rebuild();
   $('feedback').textContent='';refresh();
 }
-function renderField(name,spec){
+function renderField(name,spec,target=$('controls')){
   const field=element('div',undefined,'field'),head=element('div',undefined,'control-head');
   const label=element('label',spec.label+(spec.unit?' ('+spec.unit+')':''));
   const input=element(spec.options?'select':'input');
@@ -510,13 +541,14 @@ function renderField(name,spec){
     tuner.append(dial,input);head.append(num);field.append(tuner);
   }
   if(name==='attenuation'&&values.medium==='Free space')field.hidden=true;
-  $('controls').append(field);syncField(name);
+  target.append(field);syncField(name);
 }
 function makeControls(){
-  const box=$('controls');box.replaceChildren();
+  const box=$('controls');box.replaceChildren();buildConditions();
   if(subject==='DEC'){digitalControls(activeBench.config);return;}
   if(rfLab())box.append(element('h3','Instrument settings'));
   for(const [name,spec] of Object.entries(settings)){
+    if(name in profile.controls)continue;
     if(name==='gain')box.append(element('h3','VSWR detector'));
     renderField(name,spec);
   }
@@ -549,6 +581,8 @@ $('choose').onclick=()=>{
 };
 $('manual').onclick=()=>{
   const notes=[
+    'Conditions shows the manual starting point and optional model variations. Restore starting values keeps your leads and observations.',
+    'Select a device and press 3D to rotate it about three axes. Seated parts have an inspection view. Rotate the Magic Tee to turn its attached loads. On the antenna bench the controls aim each head independently.',
     'Drag a device from the library or click it to place it. Drag its body to move it. Use Orbit to inspect the sides, or the cube for a top view.',
     'Click a terminal, then a second one. Repeat that pair to unplug it. The lead list lets you remove individual cables. Auto picks the lead to match the connector.',
     'Drag a front-panel tuning knob up or down to adjust a linked control. You can also use the knobs in Settings. Hold Shift for smaller steps. Each numeric readout also accepts a typed setting.',
@@ -558,7 +592,7 @@ $('manual').onclick=()=>{
   if(subject==='DEC')notes.push('Fit a chip in a free socket. Patch 5V, GND and the signal pins. Toggle the input switches on the trainer, then compare its LEDs with the truth table. Named terminals on functional modules correspond to signals.');
   if(rfLab())notes.push('Use one meter at a time. The power meter reports level. The VSWR instrument uses a detector and a relative dB scale. Set its range and adjust gain on the reference connection. A standing-wave ratio requires maximum and minimum readings on the slotted line.');
   const list=$('steps').cloneNode(true);list.removeAttribute('id');
-  showPopup('Lab manual · '+courses[subject][2],element('h3',current.label+' · pp. '+current.pages),element('p',current.aim),list,element('p',current.note),
+  showPopup('Lab manual · '+courses[subject][2],element('h3',current.label+' · pp. '+current.pages),element('p',current.aim),element('p',profile.reference),list,element('p',current.note),
     element('h3','Using this bench'),...notes.map(s=>element('p',s)));
 };
 $('leads').onclick=()=>{
@@ -683,7 +717,7 @@ function setActivity(next,part=0,reset=false){
   if(current.id==='2')steps.splice(1,0,'Drag each matched load onto a free flange until the port lights up. Release to attach. Drag a load away to remove it. Connect only the source and meter with coaxial leads.');
   $('steps').replaceChildren(...steps.map(s=>element('li',s)));
   $('search').value='';$('feedback').textContent='';$('cable').value='Auto';$('hint').textContent='';
-  $('settings').scrollTop=0;$('guide').scrollTop=0;
+  $('conditions').scrollTop=0;$('settings').scrollTop=0;$('guide').scrollTop=0;
   for(const b of $('subjects').children)b.setAttribute('aria-pressed',b.dataset.subject===subject);
   last=null;meterText='';meterValue=null;
   layoutBase();rebuild();makeControls();openPanel('settings');setMode('move');resetView();buildLibrary();refresh();drawLog();
