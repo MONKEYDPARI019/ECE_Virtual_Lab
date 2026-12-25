@@ -118,7 +118,7 @@ function screenBounds(g,includeLoads=true){
       disposeModel(load);
     }
   }
-  return {left,right,top,bottom};
+  return {left,right,top,bottom,elevation:g.position.y};
 }
 function constrainToView(id,pos,bounds){
   if(!stage.clientWidth||!stage.clientHeight)return;
@@ -127,7 +127,7 @@ function constrainToView(id,pos,bounds){
     const g=useOld?old:projectedModel(cardById(id),pos);
     bounds=screenBounds(g);if(!useOld)disposeModel(g);
   }
-  const [x,y]=project(vec(pos.x,0,pos.z));
+  const [x,y]=project(vec(pos.x,bounds.elevation||0,pos.z));
   const limit=(v,l,h)=>l>h?0:Math.max(l,Math.min(h,v))-v;
   const shift=screenDelta(limit(x,3-bounds.left,stage.clientWidth-3-bounds.right),limit(y,3-bounds.top,stage.clientHeight-3-bounds.bottom));
   pos.x+=shift.x;pos.z+=shift.z;
@@ -145,6 +145,7 @@ $('fit').onclick=resetView;
 $('top').onclick=()=>{yaw=0;pitch=pitch>88?defaultPitch():89.9;view();};
 $('expand').onclick=()=>{document.body.classList.toggle('wide');view();if(!document.body.classList.contains('wide')&&zoom<=1)fitOverflow();};
 stage.addEventListener('wheel',e=>{
+  if(e.target.closest('#rotation'))return;
   e.preventDefault();
   const before=onPlane(e);
   magnify(Math.exp(-e.deltaY*.001));
@@ -273,6 +274,7 @@ function makeModel(card){
 function projectedModel(card,pos){
   const g=makeModel(card);
   if(current.id==='1')g.scale.setScalar(1.25);
+  if(kindFor(card)==='part'){applyPose(g,pos);return g;}
   g.position.set(pos.x,pos.y||0,pos.z);g.rotation.y=kindFor(card)==='stand'?standYaw():pos.rot||0;g.updateMatrixWorld();
   return g;
 }
@@ -285,7 +287,10 @@ function mate(g,port,tee=mounted.get('TEE')){
 function addShadow(g,card){
   if(kindFor(card)==='fixed')return;
   const width=kindFor(card)==='discrete'?1.9:card.id==='TEE'?5.6:isLoad(card.id)?3.1:4.7;
-  const shadow=decal(g,0,.009,0,width,width*.76,(ctx,w,h)=>{
+  const shadow=g.userData.shade=group(g);
+  shadow.quaternion.copy(g.quaternion).invert();
+  shadow.position.set(0,-g.position.y/g.scale.y,0).applyQuaternion(shadow.quaternion);
+  decal(shadow,0,.009,0,width,width*.76,(ctx,w,h)=>{
     ctx.scale(w,h);
     const shade=ctx.createRadialGradient(.53,.52,.03,.53,.52,.51);
     shade.addColorStop(0,'#23344a55');shade.addColorStop(.65,'#25364822');shade.addColorStop(1,'#26374800');
@@ -377,7 +382,8 @@ function routeCable(codeA,codeB,type,color,index){
     const small=code.startsWith('@')||pins.get(code)?.card&&kindFor(pins.get(code).card)==='discrete';
     if(code.startsWith('TEE.')){
       const adaptor=group(g,...p.toArray());
-      adaptor.quaternion.setFromUnitVectors(vec(0,0,1),dir);
+      const tee=mounted.get('TEE');
+      adaptor.quaternion.copy(tee.quaternion).multiply(tee.userData.ports.get(code.at(-1)).orientation);
       box(adaptor,0,0,.044,1.03,.7,.13,steel,.04);
       cylinder(adaptor,0,0,.143,.23,.12,gold,'z',6);
     }
@@ -413,8 +419,8 @@ function routeCable(codeA,codeB,type,color,index){
   const tee=mounted.get('TEE');
   if(tee&&(codeA.startsWith('TEE.')||codeB.startsWith('TEE.'))){
     const reverse=codeB.startsWith('TEE.'),from=reverse?pb.tangent:pa.tangent,to=reverse?pa.tangent:pb.tangent;
-    const c=tee.position;
-    if(from.y>3){
+    const c=tee.localToWorld(vec(0,1,0));
+    if(from.y-c.y>1.95){
       const p=from.clone().lerp(to,.38);p.y=from.y-.08;
       const q=from.clone().lerp(to,.74);q.y=Math.max(1.48,to.y+.84);
       through=[p,q];
@@ -426,7 +432,7 @@ function routeCable(codeA,codeB,type,color,index){
         const n=Math.ceil(Math.abs(delta)*2.35);through=[];
         for(let i=1;i<n;i++){
           const phi=sa+delta*i/n;
-          const radius=3.34+.18*(index%3);
+          const radius=(tee.rotation.x||tee.rotation.z?3.8:3.34)+.18*(index%3);
           through.push(vec(c.x+Math.cos(phi)*radius,.32+.5*(1-i/n),c.z+Math.sin(phi)*radius));
         }
       }
@@ -486,6 +492,7 @@ function renderWires(){
 }
 function selectPart(id){selectedPart=id;renderSelection();}
 function renderSelection(){
+  closeRotation();
   const area=$('focus');area.replaceChildren();
   const card=cardById(selectedPart);
   area.hidden=!card||!mounted.has(selectedPart)||kindFor(card)==='fixed';
@@ -494,6 +501,7 @@ function renderSelection(){
   const add=(symbol,label,fn)=>{
     const b=element('button',symbol);b.title=label;b.setAttribute('aria-label',label);b.onclick=fn;area.append(b);
   };
+  if(!activeBench.positions.get(card.id)?.dock)add('3D',inspectOnly(card)?'Inspect in 3D':'Rotate in 3D',()=>showRotation(card.id));
   if(activeBench.positions.get(card.id)?.dock){
     add('Detach','Detach matched load',()=>{remember();releaseLoad(card.id);changed();});
   }else if(kindFor(card)!=='chip'&&kindFor(card)!=='stand'){
@@ -558,7 +566,7 @@ function flushSlide(a){
 stage.addEventListener('pointerdown',e=>{
   if(action||e.button!==0)return;
   if(e.target.dataset.pin==='LINE.PROBE'&&mode==='move')return grabProbe(e,mounted.get('LINE'));
-  if(e.target.closest('button:not(.partlabel),#focus,#media,#view,#mode'))return;
+  if(e.target.closest('button:not(.partlabel),#rotation,#focus,#media,#view,#mode'))return;
   const id=hitPart(e),p=activeBench.positions.get(id),part=mounted.get(id);
   if(mode==='move'&&!e.target.dataset.part){
     const r=stage.getBoundingClientRect();
@@ -669,6 +677,7 @@ stage.ondrop=e=>{
 };
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
+    if(orientation){closeRotation();return;}
     if(action)cancelDrag(action);
     selectedPin=null;selectPart(null);
     if(document.body.classList.contains('wide'))$('expand').click();
