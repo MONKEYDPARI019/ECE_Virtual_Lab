@@ -44,16 +44,16 @@ const calibrated = pick('RF path',['Direct reference','Device in circuit'],'Devi
 const source = pick('Virtual RF source',['Off','On'],'Off');
 const loads = pick('Unused ports',['Open','Matched 50 Ω'],'Open');
 function microwave(v) {
-  const lambda0=C/(v.f*1e7), lc=4.8, lg=1/Math.sqrt(1/lambda0**2-1/lc**2);
+  const lambda0=C/(v.f*1e7), lc=v.wall/5, lg=1/Math.sqrt(1/lambda0**2-1/lc**2);
   const sw=Math.max(v.resistance/50,50/v.resistance);
-  const peak=8, min=peak/sw**2, loss=0.72*v.att;
+  const peak=v.detectorPeak, min=peak/sw**2, loss=0.72*v.att;
   const at=x=>(min+(peak-min)*Math.sin(2*Math.PI*(x-0.5)/lg)**2)*10**(-loss/10);
   const tap=at(v.pos), dip=1-(0.58/(1+((v.tune-v.f)/0.028)**2));
   const wavelength=sw===1?0:2*Math.abs(v.b-v.a); const calc=wavelength ? (C/1e7)*Math.hypot(1/wavelength,1/lc) : NaN;
   const plot=v.view==='Slotted-line scan'
     ? curve('Slotted-line detector','Probe position (cm)','Detector (mV)',[line('Standing wave',seq(0,10,350,at))],[v.pos])
     : curve('Frequency meter','Dial frequency (GHz)','Detector (mV)',[line('Absorption dip',seq(8.2,12.4,420,x=>tap*(1-0.58/(1+((x-v.f)/0.028)**2))))],[v.tune]);
-  return result(plot,[metric('Detector',fixed(v.view==='Slotted-line scan'?tap:tap*dip,3)+' mV'),metric('Guide wavelength',wavelength?fixed(wavelength)+' cm':'—'),metric('Calculated frequency',wavelength?fGHz(calc):'—'),metric('VSWR (√Amax/Amin)',fixed(Math.sqrt(peak/min))),metric('Added attenuation',dB(loss)),metric('Relative detector power',dB(10*log(tap/peak)))],
+  return result(plot,[metric('Detector',fixed(v.view==='Slotted-line scan'?tap:tap*dip,3)+' mV'),metric('Guide wavelength',wavelength?fixed(wavelength)+' cm':'—'),metric('Calculated frequency',wavelength?fGHz(calc):'—'),metric('VSWR (√Amax/Amin)',fixed(Math.sqrt(peak/min))),metric('TE₁₀ cutoff',fGHz(C/(2*v.wall*1e6))),metric('Added attenuation',dB(loss)),metric('Relative detector power',dB(10*log(tap/peak)))],
     {'Probe (cm)':v.pos,'Detector (mV)':fixed(v.view==='Slotted-line scan'?tap:tap*dip,3),'Dial (GHz)':v.tune,'Minimum 1 (cm)':v.a,'Minimum 2 (cm)':v.b,'Guide wavelength (cm)':wavelength?fixed(wavelength):'','Calculated (GHz)':wavelength?fixed(calc):'','Load (Ω)':v.resistance,'VSWR':fixed(sw),'Attenuator (mm)':v.att,'Loss (dB)':fixed(loss)});
 }
 function magic(v) {
@@ -62,8 +62,8 @@ function magic(v) {
   const paths=matrix[i].map(x=>x===0?null:20*log(Math.abs(x)));
   const loss=paths[j]===null?null:-paths[j];
   const plot={name:'Magic Tee port response',bars:paths,labels:['1 · Collinear','2 · Collinear','3 · H arm','4 · E arm'],selected:j};
-  return result(plot,[metric('Reference',v.pin.toFixed(1)+' dBm'),metric('Detector',loss===null?'—':fixed(v.pin-loss)+' dBm'),metric('Path loss',loss===null?'—':dB(loss)),metric('Relative phase',loss===null||loss>25?'—':matrix[i][j]<0?'180°':'0°')],
-    {'Source port':v.input,'Detector port':v.det,'Reference (dBm)':v.pin,'Output (dBm)':loss===null?'':fixed(v.pin-loss),'Loss (dB)':loss===null?'':fixed(loss)});
+  return result(plot,[metric('Reference',v.pin.toFixed(1)+' dBm'),metric('Detector',loss===null?'—':fixed(v.pin-loss-v.leadLoss)+' dBm'),metric('Device loss',loss===null?'—':dB(loss)),metric('Relative phase',loss===null||loss>25?'—':matrix[i][j]<0?'180°':'0°')],
+    {'Source port':v.input,'Detector port':v.det,'Reference (dBm)':v.pin,'Output (dBm)':loss===null?'':fixed(v.pin-loss-v.leadLoss),'Loss (dB)':loss===null?'':fixed(loss)});
 }
 function coupler(v) {
   const parallel=v.kind==='Parallel coupled';
@@ -98,15 +98,15 @@ function divider(v) {
     {'Frequency (GHz)':v.f,'Path':direct?'Reference':v.route,'Reference (dB)':reference,'Meter (dB)':fixed(measured),'Loss (dB)':fixed(reference-measured)});
 }
 function fiber(v,part) {
-  const propagation=.18;
+  const propagation=v.fibreLoss;
   if(part===2){
-    const radius=v.distance*Math.tan(Math.asin(v.na));
+    const radius=v.distance*Math.tan(Math.asin(v.na/v.outside));
     const mr=2*radius*1.025, pn=2*radius*.975, r=(v.mr+v.pn)/4;
-    return result({name:'Numerical aperture jig',jig:true,distance:v.distance,radius},[metric('Screen diameter MR',mm(mr)),metric('Screen diameter PN',mm(pn)),metric('Calculated NA',fixed(r/Math.hypot(v.distance,r),3))],
-      {'Distance (mm)':v.distance,'Measured MR (mm)':v.mr,'Measured PN (mm)':v.pn,'Calculated NA':fixed(r/Math.hypot(v.distance,r),3)});
+    return result({name:'Numerical aperture jig',jig:true,distance:v.distance,radius},[metric('Screen diameter MR',mm(mr)),metric('Screen diameter PN',mm(pn)),metric('Calculated NA',fixed(v.outside*r/Math.hypot(v.distance,r),3))],
+      {'Distance (mm)':v.distance,'Measured MR (mm)':v.mr,'Measured PN (mm)':v.pn,'Calculated NA':fixed(v.outside*r/Math.hypot(v.distance,r),3)});
   }
-  const bend=d=>2.9*(2/d)**2, length=Number(v.length[0]);
-  const loss=propagation*(length-1)+(length===4?.55:0)+(part===1?bend(v.diameter):0);
+  const bend=d=>v.bendLoss*(2/d)**2, length=Number(v.length[0]);
+  const loss=propagation*(length-1)+(length===4?v.coupleLoss:0)+(part===1?bend(v.diameter):0);
   const voltage=v.input*10**(-loss/10);
   const plot=curve('Receiver oscilloscope','Time (ms)','Detector signal (V)',[
     line('1 m straight reference',seq(0,3,320,x=>v.input*Math.sin(2*Math.PI*v.f*x/1000)),1),
@@ -126,25 +126,31 @@ function antenna(v) {
   const index=Math.round((v.angle+180)*2), sample=e[index][1]*Math.cos(v.rxRoll*rad)**2+h[index][1]*Math.sin(v.rxRoll*rad)**2, fspl=20*log(4*Math.PI*v.distance/(C/(v.f*1e9)));
   const mismatch = db(Math.cos((v.txRoll-v.rxRoll)*rad)**2);
   const mediumLoss = v.medium==='Free space'?0:v.medium==='Absorbing medium'?v.attenuation*v.distance:0;
-  const rx=v.tx-3+2*gain-fspl+db(sample)+mismatch-mediumLoss;
+  // Principal-cut approximation. Pitch samples the orthogonal cut.
+  const cut=(degrees,roll)=>{
+    const i=Math.round((degrees+180)*2);
+    return e[i][1]*Math.cos(roll*rad)**2+h[i][1]*Math.sin(roll*rad)**2;
+  };
+  const pointing=cut(v.txYaw,v.txRoll)*cut(v.txPitch,v.txRoll+90)*cut(v.rxPitch,v.rxRoll+90);
+  const rx=v.tx-3+2*gain-fspl+db(sample)+db(pointing)+mismatch-mediumLoss-v.leadLoss;
   const far=2*(v.aperture/100)**2/(C/(v.f*1e9));
   const traces=[line('E plane',e),line('H plane',h,1)];
-  if(v.rxRoll===90)traces.reverse();
-  else if(v.rxRoll!==0){
+  if(Math.abs(v.rxRoll)===90)traces.reverse();
+  else if(v.rxRoll%180!==0){
     const weight=Math.sin(v.rxRoll*rad)**2;
     traces.unshift(line(v.plane,e.map(([a,p],i)=>[a,p*(1-weight)+h[i][1]*weight]),2));
   }
   traces[0].name+=' · active';
   const plot={...polar(traces,v.angle),name:'Radiation pattern · '+v.plane,highlight:sample};
-  return result(plot,[metric('Received power',fixed(rx)+' dBm'),metric('E-plane HPBW',fixed(eBW,1)+'°'),metric('H-plane HPBW',fixed(hBW,1)+'°'),metric('Approx. directivity',fixed(directivity)+' dBi'),metric('Far-field limit',fixed(far)+' m'),metric('Aligned gain',fixed(gain)+' dBi'),metric('Path loss',dB(fspl+mediumLoss)),metric('Polarization loss',dB(-mismatch))],
+  return result(plot,[metric('Received power',fixed(rx)+' dBm'),metric('E-plane HPBW',fixed(eBW,1)+'°'),metric('H-plane HPBW',fixed(hBW,1)+'°'),metric('Approx. directivity',fixed(directivity)+' dBi'),metric('Far-field limit',fixed(far)+' m'),metric('Aligned gain',fixed(gain)+' dBi'),metric('Path loss',dB(fspl+mediumLoss)),metric('Polarization loss',dB(-mismatch)),metric('Pointing loss',dB(-db(pointing*sample)))],
     {'Medium':v.medium,'Loss (dB/m)':v.medium==='Free space'?0:v.attenuation,'RF level (dBm)':v.tx,'TX roll':v.txRoll,'RX roll':v.rxRoll,'Antenna':v.kind,'Plane':v.plane,'Angle (°)':v.angle,'Spacing (m)':v.distance,'Frequency (GHz)':v.f,'Received (dBm)':fixed(rx),'E HPBW (°)':fixed(eBW,1),'H HPBW (°)':fixed(hBW,1),'Gain (dBi)':fixed(gain)});
 }
 function wave(v) {
-  const lambda=C/(v.f*1e6), p=v.direction==='Forward (+z)'?1:-1;
+  const eta=377/Math.sqrt(v.waveEr),lambda=C/(v.f*1e6*Math.sqrt(v.waveEr)), p=v.direction==='Forward (+z)'?1:-1;
   const field=z=>v.amp*Math.cos(2*Math.PI*(v.f*v.t/1000-p*z/lambda));
-  return result(curve('Transverse EM wave','Position z (m)','Transverse field (normalized H scale)',[line('Electric field E (V/m)',seq(0,v.span,280,field)),line('Magnetic field H × 377 Ω',seq(0,v.span,280,z=>p*field(z)),1)],[v.probe]),
-    [metric('Wavelength',fixed(lambda,3)+' m'),metric('E at probe',fixed(field(v.probe),3)+' V/m'),metric('H at probe',fixed(1000*p*field(v.probe)/377,3)+' mA/m'),metric('Wave impedance','377 Ω')],
-    {'Frequency (MHz)':v.f,'Time (ns)':v.t,'Probe z (m)':v.probe,'Propagation':v.direction,'E (V/m)':fixed(field(v.probe),3),'H (mA/m)':fixed(1000*p*field(v.probe)/377,3)});
+  return result(curve('Transverse EM wave','Position z (m)','Transverse field (normalized H scale)',[line('Electric field E (V/m)',seq(0,v.span,280,field)),line('Magnetic field H × '+fixed(eta,1)+' Ω',seq(0,v.span,280,z=>p*field(z)),1)],[v.probe]),
+    [metric('Wavelength',fixed(lambda,3)+' m'),metric('E at probe',fixed(field(v.probe),3)+' V/m'),metric('H at probe',fixed(1000*p*field(v.probe)/eta,3)+' mA/m'),metric('Wave impedance',fixed(eta,1)+' Ω')],
+    {'Frequency (MHz)':v.f,'Time (ns)':v.t,'Probe z (m)':v.probe,'Propagation':v.direction,'E (V/m)':fixed(field(v.probe),3),'H (mA/m)':fixed(1000*p*field(v.probe)/eta,3)});
 }
 function dipoleLab(v) {
   const length=Number(v.length.split(' ')[0]);
@@ -189,7 +195,7 @@ function patchLab(v,part) {
     const r=open?rin*(1+(v.slotWidth-3)*.16):rin;
     return db(((r-50)**2+(50*x)**2)/((r+50)**2+(50*x)**2));
   };
-  const span=.21*v.target, sweep=seq(v.target-span,v.target+span,480,s11);
+  const span=part===10?.5:.21*v.target, sweep=seq(v.target-span,v.target+span,part===10?100:480,s11);
   const idx=sweep.reduce((a,p,i)=>p[1]<sweep[a][1]?i:a,0), best=sweep[idx];
   let lo=idx,hi=idx,bw=0;
   if(best[1]<=-10){
@@ -200,7 +206,7 @@ function patchLab(v,part) {
   const plot=v.view==='S11 sweep'
     ? curve('Estimated input match','Frequency (GHz)','S11 (dB)',[line('Estimated S11',sweep),line('−10 dB threshold',[[v.target-span,-10],[v.target+span,-10]],2)],[v.target])
     : polar([line('Approximate E plane',powerPattern(x=>Math.max(0,Math.cos(x*rad))**2)),line('Approximate H plane',powerPattern(x=>Math.max(0,Math.cos(x*rad))**3),1)]);
-  return result(plot,[metric('Patch width',mm(w)),metric('Patch length',mm(length)),metric('Estimated resonance',fGHz(best[0])),metric('Minimum S11',dB(best[1])),metric('−10 dB bandwidth',bw?fixed(bw,0)+' MHz':'—')],
+  return result(plot,[metric('Patch width',mm(w)),metric('Air height λ/2',mm(C/(2*v.target*1e6))),metric('Patch length',mm(length)),metric('Estimated resonance',fGHz(best[0])),metric('Minimum S11',dB(best[1])),metric('−10 dB bandwidth',bw?fixed(bw,0)+' MHz':'—')],
     {'Feed':part===10?'Coaxial probe':'Inset line','Slot':open?'U-slot':'Plain patch','Target (GHz)':v.target,'Width (mm)':fixed(w),'Length (mm)':fixed(length),'Feed from edge (mm)':v.feed,'Resonance (GHz)':fixed(best[0],3),'S11 (dB)':fixed(best[1]),'Bandwidth (MHz)':fixed(bw,0)});
 }
 const ports=['1 · Collinear','2 · Collinear','3 · H arm','4 · E arm'];
@@ -245,7 +251,7 @@ for(const [id,label,pages,target,feed,aim] of [
 ['11','Inset-fed patch','46–47',3,8.9,'Estimate dimensions and impedance response for a 3 GHz rectangular patch with a recessed line feed.'],
 ['12','U-slot patch','48–50',5,4.5,'Compare plain and U-slot rectangular patches for a 5 GHz inset-fed design.']
 ]){
-const controls={view:pick('Instrument',['S11 sweep','Radiation cuts']),target:range('Design frequency',2.5,5.5,.01,target,'GHz'),er:range('Substrate εr',2,6,.01,3.66),h:range('Substrate height',.4,2,.001,.787,'mm'),trim:range('Patch length trim',-5,5,.05,0,'mm'),feed:range('Feed distance from edge',0,18,.05,feed,'mm')};
+const controls={view:pick('Instrument',['S11 sweep','Radiation cuts']),target:range('Design frequency',2.5,5.5,.01,target,'GHz'),er:range('Substrate εr',2,6,.01,3.66),h:range('Substrate height',.4,2,.0001,.7874,'mm'),trim:range('Patch length trim',-5,5,.05,0,'mm'),feed:range('Feed distance from edge',0,18,.05,feed,'mm')};
 if(id==='12')Object.assign(controls,{slot:pick('Patch geometry',['Plain patch','U-slot'],'U-slot'),gap:range('Slot gap',1,5,.1,3,'mm'),slotWidth:range('Slot width',1,5,.1,3,'mm')});
 circuits.push({id,label,pages,aim,model:'Design approximation',controls,run:v=>patchLab(v,Number(id)),steps:['Set target frequency and substrate properties. Check the calculated patch dimensions.',id==='12'?'Compare the plain patch with a U-slot using 3 mm gap and width. Adjust the inset and slot dimensions.':'Adjust feed position and patch length to improve matching near the target frequency.','Record the estimated resonance, S11 and −10 dB bandwidth. Select Radiation cuts to view the indicative E- and H-plane patterns.'],note:'Patch dimensions use analytical equations. S11, bandwidth and radiation cuts are illustrative estimates. Follow the HFSS procedure in the manual for geometry-specific field solutions.'});
 }
@@ -480,6 +486,7 @@ function digitalControls(d){
     const row=element('div',undefined,'logic-row');
     const clk=element('button','Pulse clock','primary'), rst=element('button','Reset state');
     clk.onclick=()=>{
+      if(conditionFault(values)){$('feedback').textContent=conditionFault(values);return;}
       const clkPin='TRAINER.CLK';
       const root=connectivity(allPins(),activeBench.wires);
       const evaluation=digitalEvaluate(d,{...activeBench.bits,CLK:1},activeBench);
@@ -775,17 +782,17 @@ function seriesClip(negative,biased){
 }
 addAnalog(1,'Diode clippers','4–9','Wire single- and double-ended diode clippers and compare their waveforms and X–Y transfer curves.',[
  ...['Positive','Negative','Double-ended'].flatMap(mode=>[false,true].map(biased=>av(mode+(mode==='Double-ended'?'':' shunt')+(biased?' · biased':''),clipBench(mode,biased),{...signalControls(),...(biased?{bias:range('Reference magnitude',0,4,.1,2,'V')}:{ }),view:display},v=>{
-   const high=mode==='Negative'?Infinity:(v.bias||0)+.7;
-   const low=mode==='Positive'?-Infinity:-(v.bias||0)-.7;
+   const high=mode==='Negative'?Infinity:(v.bias||0)+v.vf;
+   const low=mode==='Positive'?-Infinity:-(v.bias||0)-v.vf;
    return traces(v,x=>Math.max(low,Math.min(high,x*10/11)),[metric('Upper knee',isFinite(high)?fixed(high)+' V':'—'),metric('Lower knee',isFinite(low)?fixed(low)+' V':'—')]);
  }))),
  ...[false,true].flatMap(negative=>[false,true].map(biased=>av((negative?'Negative':'Positive')+' series'+(biased?' · biased':''),seriesClip(negative,biased),{
   ...signalControls(),...(biased?{bias:range('Reference magnitude',0,4,.1,2,'V')}:{ }),view:display
  },v=>{
    const ref=(negative?-1:1)*(v.bias||0);
-   return traces(v,x=>negative?Math.max(ref,x-.7):Math.min(ref,x+.7),[metric('Clamp reference',fixed(ref)+' V')]);
+   return traces(v,x=>negative?Math.max(ref,x-v.vf):Math.min(ref,x+v.vf),[metric('Clamp reference',fixed(ref)+' V')]);
  })))
-],'Piecewise silicon diode model with a 0.7 V forward drop and a loaded resistor divider. The reference is 0 V in the unbiased configurations.');
+],'Piecewise silicon diode model with a nominal 0.7 V forward drop at 25 °C and a loaded resistor divider. The reference is 0 V in the unbiased configurations.');
 function clamperBench(positive,biased){
   const output=positive?'K':'A',ref=positive?'A':'K';
   return analogBench([gen,scope,grounded,passive('C1','1 µF'),passive('RL','10 kΩ'),diode('D1'),...(biased?[supply]:[])],
@@ -793,7 +800,7 @@ function clamperBench(positive,biased){
 }
 addAnalog(2,'Diode clampers','10–12','Wire positive and negative clampers with optional DC bias, then measure the shifted peak.',[
  ...[true,false].flatMap(pos=>[false,true].map(bias=>av((pos?'Positive':'Negative')+(bias?' · biased':''),clamperBench(pos,bias),{...signalControls(),...(bias?{bias:range('Reference magnitude',0,4,.1,2,'V')}:{})},v=>{
-   const polarity=pos?1:-1, shift=polarity*(v.amplitude/2-.7+(v.bias||0));
+   const polarity=pos?1:-1, shift=polarity*Math.max(0,v.amplitude/2-v.vf+(v.bias||0));
    return traces(v,(input,t)=>input+shift*Math.exp(-((t*v.frequency/1000)%1)/(v.frequency*.01)),[metric('Approx. DC shift',fixed(shift)+' V'),metric('RC time constant','10 ms')]);
  })))
 ],'Steady-state clamping approximation with a silicon diode and RC droop. The model assumes the capacitor has had time to charge.');
@@ -825,6 +832,7 @@ addAnalog(3,'RC integrator and differentiator','13–16','Patch a low-pass integ
 ],'Ideal passive RC response with a high-impedance scope. The output is measured across C for integration and R for differentiation.');
 const clamp=(x,limit)=>Math.max(-limit,Math.min(limit,x));
 function ampResult(v,gain,lo,hi,{limit=5,inverting=false,ri,ro,extras=[]}={}){
+  limit*=v.rail/settings.rail.value;
   const roll=f=>gain/Math.hypot(1,lo/f)/Math.hypot(1,f/hi);
   const dbv=x=>20*Math.log10(Math.max(1e-9,x));
   const metrics=[metric('Midband gain',fixed(gain,2)+'× / '+fixed(dbv(gain),1)+' dB'),
@@ -862,10 +870,10 @@ function diffBench(mode){
 }
 addAnalog(6,'BJT differential amplifier','27–30','Wire single-ended, differential and common-mode inputs, then compare collector waveforms and CMRR.',[
  ...['Single input','Differential','Common mode'].map(mode=>av(mode,diffBench(mode),signalControls(.05),v=>{
-   const k=mode==='Common mode'?.26:mode==='Differential'?36:18;
-   return traces(v,x=>clamp(-k*x,4),[metric('Estimated CMRR',fixed(20*Math.log10(18/.26),1)+' dB')],{other:x=>clamp((mode==='Common mode'?-k:k)*x,4)});
+   const k=(mode==='Common mode'?.26:mode==='Differential'?36:18)/Math.hypot(1,50/v.frequency)/Math.hypot(1,v.frequency/1e6);
+   return traces(v,x=>clamp(-k*x,.4*v.rail),[metric('Estimated CMRR',fixed(20*Math.log10(18/.26),1)+' dB')],{other:x=>clamp((mode==='Common mode'?-k:k)*x,.4*v.rail)});
  }))
-],'Simplified matched-transistor model. The second collector trace is shown for comparison with the probed collector.');
+],'Matched-transistor approximation with illustrative 50 Hz and 1 MHz poles. The second collector trace is shown for comparison with the probed collector.');
 function oscillatorBench(kind){
   const rc=kind==='RC phase shift', hartley=kind==='Hartley';
   const shared=[scope,grounded,supply,transistor('Q1'),passive('RC','collector bias'),passive('RE','emitter bias'),passive('R1','base bias'),passive('R2','base return')];
@@ -912,11 +920,11 @@ function pushBench(bias){
 }
 addAnalog(12,'Push–pull amplifier','51–54','Measure crossover distortion, output current and the idealized Class B efficiency trend.',[
  ...[false,true].map(bias=>av(bias?'With bias · Class AB':'Unbiased · Class B',pushBench(bias),{...signalControls(2,50),load:range('Load resistance',1,30,.5,1,'kΩ'),view:display},v=>{
-  const knee=bias?.05:.7, peak=Math.max(0,v.amplitude/2-knee), i=peak/(v.load*1000);
-  const samples=seq(0,2*Math.PI,720,phase=>Math.max(0,Math.abs(phase===0?0:v.amplitude/2*Math.sin(phase))-knee));
+  const knee=bias?Math.max(0,v.vf-.65):v.vf, output=x=>Math.min(v.rail-.2,Math.max(0,Math.abs(x)-knee)), peak=output(v.amplitude/2), i=peak/(v.load*1000);
+  const samples=seq(0,2*Math.PI,720,phase=>output(v.amplitude/2*Math.sin(phase)));
   const sum=samples.slice(0,-1).reduce(([avg,sq],[,y])=>[avg+y/720,sq+y*y/720],[0,0]);
-  const pdc=30*sum[0]/(v.load*1000)+(bias?.0012:0), pac=sum[1]/(v.load*1000);
-  return traces(v,x=>Math.sign(x)*Math.max(0,Math.abs(x)-knee),[metric('Peak load current',fixed(i*1000,3)+' mA'),metric('Estimated efficiency',pdc?fixed(pac/pdc*100,1)+'%':'—')]);
+  const pdc=v.rail*sum[0]/(v.load*1000)+(bias?.0012:0), pac=sum[1]/(v.load*1000);
+  return traces(v,x=>Math.sign(x)*output(x),[metric('Peak load current',fixed(i*1000,3)+' mA'),metric('Estimated efficiency',pdc?fixed(pac/pdc*100,1)+'%':'—')]);
  }))
 ],'Uses a complementary transistor dead-zone model. The biased mode represents an approximate bias network. PSpice is required for transistor-level distortion and bias results.');
 function analogRun(exercise,v){
